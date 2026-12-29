@@ -26,6 +26,7 @@ with tempfile.TemporaryDirectory() as tmp:
             print('PASS JavaScript register snapshot')
         if env.get('KW_BROWSER'):run(sys.executable,'tests/browser.py')
         run(sys.executable,'tests/journey.py')
+        run(sys.executable,'tests/scope.py')
         run(sys.executable,'tests/recovery.py',exe)
         # A revoked test identity can receive a new credential without resetting the DB.
         t=subprocess.check_output([exe,'rotate','vp'],env=env,text=True).strip()
