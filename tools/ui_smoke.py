@@ -71,7 +71,10 @@ def run(browser, api, user, password, secret, offline=False):
         expect(heatmap.get_by_role('heading')).to_contain_text('நிலை வாரியான முன்னேற்றம்')
         assert page.evaluate('document.documentElement.scrollWidth === window.innerWidth')
         assert page.evaluate('Object.keys(localStorage).every(key => key === "kumari.language")')
-        page.locator('#logout').click()
+        with page.expect_response(lambda response: response.url.endswith('/session/logout')
+                                  and response.request.method == 'POST') as logout:
+            page.locator('#logout').click()
+        assert logout.value.ok, 'session revocation failed'
         expect(page.locator('#login')).to_be_visible()
         expect(heatmap).to_have_count(0)
         assert not errors, errors
