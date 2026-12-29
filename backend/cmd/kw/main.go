@@ -1,15 +1,18 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"kumari.local/backend/db"
 	"kumari.local/backend/internal/service"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -21,7 +24,7 @@ func must(e error) {
 }
 func main() {
 	if len(os.Args) < 2 {
-		log.Fatal("kw init | api | worker | sync | rotate <identity>")
+		log.Fatal("kw init | api | worker | sync | rotate <identity> | enroll <subject> <username>")
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
@@ -50,6 +53,19 @@ func main() {
 		log.Fatal("wrong database for KW_MODE")
 	}
 	switch os.Args[1] {
+	case "enroll":
+		// The password is read from stdin so it never appears in shell history or process arguments.
+		if len(os.Args) != 4 {
+			log.Fatal("enroll <subject> <username>; password on the first line of stdin")
+		}
+		line, e := bufio.NewReader(os.Stdin).ReadString('\n')
+		if e != nil && e != io.EOF {
+			log.Fatal("read password from stdin")
+		}
+		uri, e := a.Enroll(ctx, os.Args[2], os.Args[3], strings.TrimRight(line, "\r\n"))
+		must(e)
+		fmt.Println(uri)
+		fmt.Fprintln(os.Stderr, "Add this setup URI to the authenticator app now. It is shown only once; the server keeps the secret sealed.")
 	case "sync":
 		must(a.Step(ctx, true))
 	case "worker":

@@ -1,10 +1,12 @@
 """Compile, initialize a NEW test database, exercise API, worker and negative cases."""
-import os,pathlib,subprocess,tempfile,sys,time,urllib.request,json,shutil
+import os,pathlib,subprocess,tempfile,sys,time,urllib.request,json,shutil,base64,secrets
 root=pathlib.Path(__file__).resolve().parents[1]
 os.chdir(root)
 env=dict(os.environ)
 if not env.get('KW_TEST_DATABASE_URL'):sys.exit('Set KW_TEST_DATABASE_URL to a new empty disposable database.')
 env.update(KW_MODE='test',KW_ORIGIN='http://127.0.0.1:18086',KW_SOURCE_TOKEN='',DATABASE_URL=env['KW_TEST_DATABASE_URL'],KW_LISTEN='127.0.0.1:18085',KW_URL='http://127.0.0.1:18085',KW_SOURCE_URL='',KW_SOURCE_FILE='examples/works.csv')
+# Fresh per run and never printed. It seals TOTP secrets for the disposable database only.
+env['KW_SECRET_KEY']=base64.b64encode(secrets.token_bytes(32)).decode()
 def run(*args,**kw):subprocess.run(args,env=env,check=True,**kw)
 with tempfile.TemporaryDirectory() as tmp:
     exe=str(pathlib.Path(tmp)/('kw.exe' if os.name=='nt' else 'kw'))
@@ -27,6 +29,7 @@ with tempfile.TemporaryDirectory() as tmp:
         if env.get('KW_BROWSER'):run(sys.executable,'tests/browser.py')
         run(sys.executable,'tests/journey.py')
         run(sys.executable,'tests/scope.py')
+        run(sys.executable,'tests/auth.py',exe)
         run(sys.executable,'tests/recovery.py',exe)
         # A revoked test identity can receive a new credential without resetting the DB.
         t=subprocess.check_output([exe,'rotate','vp'],env=env,text=True).strip()

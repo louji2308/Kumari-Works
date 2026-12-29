@@ -5722,6 +5722,30 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/Batch'
+  /auth/login:
+    post:
+      operationId: postAuthLogin
+      parameters: []
+      summary: Sign in with username, password and authenticator code. Returns a bearer
+        session valid for 30 days.
+      x-permission: public
+      x-mode: all
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        default:
+          $ref: '#/components/responses/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginBody'
+      security: []
 components:
   securitySchemes:
     token:
@@ -9059,6 +9083,38 @@ components:
           type: array
           items:
             type: string
+    LoginBody:
+      type: object
+      properties:
+        username:
+          type: string
+          pattern: ^[a-z0-9._-]{3,64}$
+        password:
+          type: string
+          minLength: 12
+          maxLength: 1024
+        code:
+          type: string
+          pattern: ^[0-9]{6}$
+      required:
+      - username
+      - password
+      - code
+      additionalProperties: false
+    Session:
+      type: object
+      properties:
+        token:
+          type: string
+          minLength: 32
+          maxLength: 200
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+      - token
+      - expiresAt
+      additionalProperties: false
   responses:
     Error:
       description: Structured failure. See contract conventions.

@@ -28,6 +28,7 @@ type App struct {
 	Source     string
 	SourceFile string
 	Cors       string
+	Secret     []byte // KW_SECRET_KEY: seals TOTP secrets. Sign-in is refused when absent.
 }
 type req struct {
 	*App
@@ -259,11 +260,16 @@ func (a *App) handle(w http.ResponseWriter, r *http.Request, rt route, in, out *
 			input(err == nil, "UUID expected")
 		}
 	}
+	// Public operations (sign-in) take no bearer and store no response: a session token must never reach the idempotency table.
+	public := rt.Perm == "public"
 	write := rt.Method != "GET"
 	if write {
-		q.key = r.Header.Get("Idempotency-Key")
-		_, e := uuid.Parse(q.key)
-		input(e == nil, "Idempotency-Key must be a UUID")
+		var e error
+		if !public {
+			q.key = r.Header.Get("Idempotency-Key")
+			_, e = uuid.Parse(q.key)
+			input(e == nil, "Idempotency-Key must be a UUID")
+		}
 		if rt.Lock {
 			s := r.Header.Get("If-Match")
 			if len(s) < 3 || s[0] != '"' || s[len(s)-1] != '"' {
@@ -296,6 +302,17 @@ func (a *App) handle(w http.ResponseWriter, r *http.Request, rt route, in, out *
 	q.tx, e = a.DB.BeginTx(q.ctx, opts)
 	check(e)
 	defer q.tx.Rollback(context.Background())
+	if public {
+		result := normalized(q.login())
+		if e = out.Validate(result); e != nil {
+			panic(fmt.Errorf("response contract %s: %w", rt.Name, e))
+		}
+		check(q.tx.Commit(q.ctx))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(rt.Status)
+		w.Write(bytesOf(result))
+		return
+	}
 	q.authenticate()
 	q.must(rt.Perm)
 	if write {
@@ -367,5 +384,10 @@ func Open(ctx context.Context) (*App, error) {
 	if e != nil {
 		return nil, e
 	}
-	return &App{db, mode, os.Getenv("KW_SOURCE_URL"), os.Getenv("KW_SOURCE_FILE"), os.Getenv("KW_ORIGIN")}, nil
+	secret, e := parseSecretKey(os.Getenv("KW_SECRET_KEY"))
+	if e != nil {
+		db.Close()
+		return nil, e
+	}
+	return &App{DB: db, Mode: mode, Source: os.Getenv("KW_SOURCE_URL"), SourceFile: os.Getenv("KW_SOURCE_FILE"), Cors: os.Getenv("KW_ORIGIN"), Secret: secret}, nil
 }

@@ -93,3 +93,4 @@ POST,/mobile/devices/{deviceId}/revoke,Remove registration,all,read,200,False,po
 GET,/mobile/changes,Fetch ordered work invalidations for local cache,all,read,200,False,getMobileChanges
 POST,/artifacts/{artifactId}/chunks,"Append at exact offset, verify at completion",all,upload,200,False,postArtifactsArtifactidChunks
 POST,/test/batch,Apply a synthetic CSV snapshot,test,test,200,False,postTestBatch
+POST,/auth/login,"Sign in with username, password and authenticator code. Returns a bearer session valid for 30 days.",all,public,200,False,postAuthLogin

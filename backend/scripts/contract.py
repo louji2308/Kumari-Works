@@ -40,6 +40,11 @@ extra('get','/mobile/changes','read','','Sync','Fetch ordered work invalidations
 extra('post','/artifacts/{artifactId}/chunks','upload','Chunk','Artifact','Append at exact offset, verify at completion')
 extra('get','/artifacts/{artifactId}/content','download','','Binary','Read authorised content')
 extra('post','/test/batch','test','Batch','Result','Apply a synthetic CSV snapshot','test')
+s['LoginBody']={'type':'object','properties':{'username':{'type':'string','pattern':'^[a-z0-9._-]{3,64}$'},'password':{'type':'string','minLength':12,'maxLength':1024},'code':{'type':'string','pattern':'^[0-9]{6}$'}},'required':['username','password','code'],'additionalProperties':False}
+s['Session']={'type':'object','properties':{'token':{'type':'string','minLength':32,'maxLength':200},'expiresAt':{'type':'string','format':'date-time'}},'required':['token','expiresAt'],'additionalProperties':False}
+extra('post','/auth/login','public','LoginBody','Session','Sign in with username, password and authenticator code. Returns a bearer session valid for 30 days.')
+paths['/auth/login']['post']['parameters']=[]
+paths['/auth/login']['post']['security']=[]
 rows=[];defs={};routes=[]
 paths['/imports']['post']['summary']='Stage the kw.csv.v1 profile'
 paths['/exports']['post']['summary']='Create a district CSV'

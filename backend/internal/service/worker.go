@@ -113,19 +113,7 @@ func (a *App) Init(ctx context.Context) (map[string]string, error) {
 		if q.str("select count(*)::text from officers") != "0" {
 			return
 		}
-		for k, grants := range map[string][]string{
-			"pd":     {"source_read", "receive", "act", "assign", "refer", "audit", "plan", "finance", "export", "notify", "publish", "admin_read", "policy_review", "delegate"},
-			"data":   {"source_read", "receive", "ingest", "upload", "admin_read", "test", "policy", "evaluate"},
-			"prep":   {"prepare", "act", "receive", "upload", "evidence"},
-			"ae":     {"measure", "evidence", "upload", "act", "receive"},
-			"aee":    {"inspect", "check", "plan", "act", "receive"},
-			"qc":     {"qc", "notify", "act", "receive"},
-			"review": {"scrutinise", "act", "receive"},
-			"bdo":    {"approve", "act", "receive", "refer"},
-			"acc":    {"reconcile", "finance", "act", "receive", "export"},
-			"os":     {"measure", "upload", "evidence", "receive", "act"},
-			"vp":     {"refer", "read"}, "col": {"audit", "refer", "read", "plan"}, "alternate": {"prepare", "act", "receive", "upload", "evidence"},
-		} {
+		for k, grants := range seedGrants {
 			role := k
 			if k == "alternate" {
 				role = "prep"
@@ -151,6 +139,22 @@ func (a *App) Init(ctx context.Context) (map[string]string, error) {
 	})
 	return tokens, err
 }
+
+// seedGrants lists the pilot officers created by Init and the permissions their identities receive.
+var seedGrants = map[string][]string{
+	"pd":     {"source_read", "receive", "act", "assign", "refer", "audit", "plan", "finance", "export", "notify", "publish", "admin_read", "policy_review", "delegate"},
+	"data":   {"source_read", "receive", "ingest", "upload", "admin_read", "test", "policy", "evaluate"},
+	"prep":   {"prepare", "act", "receive", "upload", "evidence"},
+	"ae":     {"measure", "evidence", "upload", "act", "receive"},
+	"aee":    {"inspect", "check", "plan", "act", "receive"},
+	"qc":     {"qc", "notify", "act", "receive"},
+	"review": {"scrutinise", "act", "receive"},
+	"bdo":    {"approve", "act", "receive", "refer"},
+	"acc":    {"reconcile", "finance", "act", "receive", "export"},
+	"os":     {"measure", "upload", "evidence", "receive", "act"},
+	"vp":     {"refer", "read"}, "col": {"audit", "refer", "read", "plan"}, "alternate": {"prepare", "act", "receive", "upload", "evidence"},
+}
+
 func (a *App) Rotate(ctx context.Context, role string) (string, error) {
 	raw := make([]byte, 32)
 	if _, e := rand.Read(raw); e != nil {

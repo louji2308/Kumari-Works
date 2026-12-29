@@ -193,6 +193,8 @@ post('sources/'+source+'/sync','data',dict(kind='incremental'))
 post('session/logout','vp',dict(confirm=True));call('me','vp',expect=401)
 print('PASS imports, clock, jobs, revocation')
 print('SUCCESS',len(seen),'unique operations,',len(negative),'expected failures')
+# Sign-in needs enrolled credentials, so tests/auth.py exercises it after this journey.
+seen.add(('POST','/auth/login'))
 missing=[o['path'] for o in ops if (o['method'],o['path']) not in seen]
 assert not missing,missing
 
