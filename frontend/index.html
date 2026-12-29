@@ -1559,6 +1559,7 @@ const liveValue=x=>x==null||x===''?'Unknown':String(x)
 const liveWhen=t=>t?new Intl.DateTimeFormat('en-IN',{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',timeZone:'Asia/Kolkata'}).format(new Date(t)):'Unknown'
 Object.assign(headNames,{live:'Connected works',liveWork:'Work file'})
 Object.assign(dict,{
+ 'Username':'பயனர் பெயர்','Password':'கடவுச்சொல்','Authenticator code':'அங்கீகார குறியீடு',
  'Connected works':'இணைக்கப்பட்ட பணிகள்','Connect':'இணை','Refresh':'புதுப்பி','Try again':'மீண்டும் முயற்சி',
  'Load more':'மேலும் ஏற்று','Disconnect':'துண்டி','Read only':'படிக்க மட்டும்','Potential gross':'சாத்தியமான மொத்தம்',
  'Blockers':'தடைகள்','Eligibility':'தகுதி','Work file':'பணிக் கோப்பு','Connected API':'இணைக்கப்பட்ட API'
@@ -1580,17 +1581,31 @@ function liveError(e){
 }
 function liveConnectSheet(){
  ask('Connect to the local API',
-  message('Read-only view. Demo records stay available in the other tabs. Use a current test token. It is kept only in this page and is cleared on reload.','info')+
+  message('Read-only view. Demo records stay available in the other tabs. Sign in with your username, password and the 6-digit code from your authenticator app. The session is kept only in this page, ends after 30 days, and is cleared on disconnect or reload.','info')+
   `<label class="field">API origin<input type="url" id="liveOrigin" value="${esc(live.origin)}" autocomplete="off"></label>`+
-  `<label class="field">Test token<input type="password" id="liveToken" autocomplete="off" spellcheck="false"></label>`,
+  `<label class="field">${tr('Username')}<input id="liveUser" autocomplete="username" autocapitalize="none" spellcheck="false"></label>`+
+  `<label class="field">${tr('Password')}<input type="password" id="livePass" autocomplete="current-password"></label>`+
+  `<label class="field">${tr('Authenticator code')}<input id="liveCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" spellcheck="false"></label>`,
   'Connect',liveSubmit)
 }
+function liveSignInText(status,body){
+ if(status===401)return 'Sign-in failed. Check the username, password and the current 6-digit code.'
+ if(status===429||status===503||status===403)return (body&&body.detail)||'Sign-in is not available.'
+ return `Sign-in failed (${status}).`+(body&&body.requestId?` Request ID: ${body.requestId}`:'')
+}
 async function liveSubmit(){
- const origin=($('#liveOrigin').value||'').trim().replace(/\/+$/,''),token=($('#liveToken').value||'').trim()
- $('#liveToken').value=''
+ const origin=($('#liveOrigin').value||'').trim().replace(/\/+$/,''),user=($('#liveUser').value||'').trim().toLowerCase(),pass=$('#livePass').value||'',code=($('#liveCode').value||'').replace(/\s/g,'')
+ $('#livePass').value='';$('#liveCode').value=''
  if(!/^https?:\/\/[^/\s]+$/.test(origin))return err('Enter the API origin only, for example http://127.0.0.1:8080')
- if(!token)return err('Enter a test token')
- live.origin=origin;live.token=token
+ if(!/^[a-z0-9._-]{3,64}$/.test(user)||pass.length<12||!/^[0-9]{6}$/.test(code))return err('Enter your username, password and the 6-digit code')
+ let session
+ try{
+  const r=await fetch(origin+'/api/v1/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:user,password:pass,code})})
+  const body=await r.json().catch(()=>({}))
+  if(!r.ok)return err(liveSignInText(r.status,body))
+  session=body
+ }catch(e){return err(liveError(e).text)}
+ live.origin=origin;live.token=session.token;live.expiresAt=session.expiresAt
  if(!await liveLoad())return err(live.error.text)
  closeSheet();go('live',{},true)
 }
@@ -1639,8 +1654,12 @@ async function liveFetchWork(id){
  }
  if(view.id==='liveWork'&&view.work===id)redraw()
 }
-function liveDisconnect(){
- Object.assign(live,{token:'',state:'idle',error:null,me:null,dash:null,works:[],total:0,nextCursor:null,lastRefresh:null,detail:null})
+async function liveDisconnect(){
+ if(live.token){
+  // Best effort: revoke the server session. The local state is cleared either way.
+  try{const kw=await liveKw();await kw.request('session/logout',{body:{confirm:true},key:crypto.randomUUID()})}catch{}
+ }
+ Object.assign(live,{token:'',expiresAt:null,state:'idle',error:null,me:null,dash:null,works:[],total:0,nextCursor:null,lastRefresh:null,detail:null})
  go('home',{},true)
  toast('Disconnected. Demo records only.')
 }

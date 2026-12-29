@@ -156,7 +156,7 @@ Verification: desktop and 375px widths, Tamil and English, disconnected API show
 
 ## 6. Known limits that stay true after this plan
 
-- No real TNRD connection, no real sign-in, no push delivery, no antivirus scan until Phase 7 decisions are made.
+- No real TNRD connection. Sign-in is local (password plus authenticator code, 30-day sessions), not the department's identity system. No push delivery, no antivirus scan until Phase 7 decisions are made.
 - The register cannot prove completeness from a successful HTTP response.
 - Legal rules, escalation thresholds and approval bands are not in any document read. They are scenario values until the department approves them.
 - Accounts are local simulations. Nothing sends money or issues a government receipt.
