@@ -152,7 +152,7 @@ Environment facts:
 2. Run `python tools/check.py` from the repo root. Run `bash suite.sh` if backend files change.
 3. Phase 5: fix the import test (5.4), run `run_import.sh` until it passes, then commit the backend fix, the import screens and `tools/ui_import.py` as separate commits (no co-author line). Repeat-import behaviour is part of the test.
 4. Phase 4: money and reversal views, district view labels, alerts acknowledge and resolve, visit and intervention preview, export with job polling. Add a browser test per area. Commit each. Test the reversal rule: a reversal does not restore billable quantity.
-5. Phase 8: decide the Android SDK install (download needs internet and disk space). Scaffold Capacitor in a `mobile/` directory, copy `frontend/index.html` and `backend/integration/client.mjs` as local assets, keep the phone frame off, no secrets in the APK. Device checks need a physical phone; report them as not verified until run.
+5. Phase 8: follow `docs/PHASE-8-PLAN.md` (current state, decisions D1–D8, work breakdown T8.0–T8.9, exit checks). First get the answers to its section 8 questions. Then decide the Android SDK install (download needs internet and disk space). Scaffold Capacitor in a `mobile/` directory, copy `frontend/index.html` and `backend/integration/client.mjs` as local assets, keep the phone frame off, no secrets in the APK. Device checks need a physical phone; report them as not verified until run.
 6. Phases 6 and 7: do not start until the user answers the questions in section 6.
 7. Tamil review: ask the user for a native-speaker review of the new English strings.
 8. At each phase end: report what changed, what was run, the results, and what was not verified.
