@@ -57,10 +57,10 @@ Status: planning document. No application code was changed to produce it. Writte
 ## 3a. Decisions recorded (second round)
 
 - **Branches:** `main` is the default and final target. All work happens on `development`, created from `feature/connect-dashboard` at commit `4aa8c11`. One commit per task. Final step: merge `development` into `main`. Nothing is pushed unless asked.
-- **Frontend base:** still to confirm. The repository now has two versions. `671c756` (baseline, 276 KB) is the Tamil prototype described in AGENTS.md. `4aa8c11` ("Modified Frontend File", 1.5 MB) is the phone-mockup version. Both remain in history.
-- **Sign-in:** waiting for the user's choice. Options are listed in the chat reply.
+- **Frontend base (decided):** the current file, `frontend/index.html` as committed in `4aa8c11` ("Modified Frontend File", phone-mockup design). Build on this. The original handoff prototype (`671c756`, 276 KB, Tamil) is reference only, for porting its Tamil coverage.
+- **Sign-in (decided):** option 2, username and password with an authenticator-app code (TOTP). Backend implications: password hashing, TOTP enrolment, lockout after repeated failures, session expiry and logout, and a login endpoint. Today's backend only issues bearer tokens from the CLI, so this is new work in Phase 2.
 - **HTTPS API run:** recommended option adopted. One private HTTPS host, reverse proxy with TLS in front of the Go API, worker and PostgreSQL (Compose). `KW_ORIGIN` set to the Android WebView origin (`https://localhost` for Capacitor by default) plus the web origin. Not deployed yet.
-- **Phone frame in the APK:** the framed phone is for desktop browsers only. The Android build renders full-screen with safe-area insets, no fake status bar, no bezel, and no scaling transform.
+- **Phone frame (decided and implemented):** the framed phone is shown only for desktop browsers with a fine pointer and a window at least 700 px wide. The media rule is `not all and (min-width:700px) and (hover:hover) and (pointer:fine)`. Phones, tablets, the Android WebView and narrow windows get full screen, with safe-area insets, no fake status bar, no bezel and no scaling. Checked with Playwright on five viewports (desktop 1280×800, narrow desktop 600×800, phone 390×844, tablet 768×1024, phone landscape 844×390).
 - **Contract types:** the portal's real contract types are not yet known. Principle adopted: each contract type maps to a named evaluator. Unknown or unapproved types are shown as `unsupported` and are never billed. Requires sample TNRD exports (anonymised) before Phase 6.
 - **Open question 6 (names):** interface Tamil now, source Tamil names later (recommended option approved).
 
