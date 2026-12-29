@@ -15,16 +15,9 @@ function stages(t) {
 }
 
 function status(ctx, state) {
-  const {t,esc,label} = ctx
-  const translations = {
-    eligible_unbilled:'பட்டியலிடத் தகுதி', verification_pending:'சரிபார்ப்பு நிலுவை',
-    measurement_pending:'அளவீடு நிலுவை', not_due:'இன்னும் நேரம் உள்ளது', evidence_missing:'சான்று தேவை',
-    uncertain:'உறுதியற்றது', covered:'பட்டியலிடப்பட்டது', reserved:'ஒதுக்கப்பட்டது', disputed:'சர்ச்சை',
-    unsupported:'ஆதரிக்கப்படவில்லை', eligible_provisional:'தற்காலிகத் தகுதி', revision_required:'திருத்தம் தேவை',
-    current:'நடப்பு', stale:'பழைய தரவு', missing:'முழுமையில்லை', degraded:'தடை', conflict:'முரண்பாடு'
-  }
+  const {esc,label} = ctx
   const positive = ['current','eligible_unbilled'].includes(state)
-  return `<span class="badge ${positive?'positive':''}">${esc(t(label(state),translations[state]))}</span>`
+  return `<span class="badge ${positive?'positive':''}">${esc(label(state))}</span>`
 }
 
 function heatmap(ctx,rows) {

@@ -225,7 +225,8 @@ async function planResult(ctx, kind, id, name) {
   return back + panel(published ? t('Visit plan published', 'ஆய்வுத் திட்டம் வெளியிடப்பட்டது') : t('Visit preview', 'ஆய்வு முன்னோட்டம்'),
     result.visits.map(visit => `<div class="between">
       ${link('work', visit.workId, name(visit.workId))}
-      <span>${esc(date(visit.arrival))} – ${esc(date(visit.departure))}</span></div>`).join('') +
+      <span>${esc(date(visit.arrival))} – ${esc(date(visit.departure))} ·
+      ${visit.travelSeconds / 60} ${t('min estimated travel','நிமிட மதிப்பிடப்பட்ட பயணம்')}</span></div>`).join('') +
     result.skipped.map(item => `<div class="warning">${esc(item.action)} · ${esc(item.reason)}</div>`).join('') +
     `<p>${t('Return', 'திரும்புதல்')} · ${esc(date(result.returnAt))}</p>` +
     (published ? '' : expires) + (publish ? form(input('note', t('Visit purpose', 'ஆய்வின் நோக்கம்')), async data => {

@@ -15,7 +15,25 @@ let origin = 'http://127.0.0.1:8080'
 const t = (en, ta) => locale === 'ta' && ta ? ta : en
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char =>
   ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[char]))
-const label = value => String(value ?? '—').replaceAll('_', ' ').replace(/^./, c => c.toUpperCase())
+const tamilLabels = {
+  eligible_unbilled:'பட்டியலிடத் தகுதி', verification_pending:'சரிபார்ப்பு நிலுவை',
+  measurement_pending:'அளவீடு நிலுவை', not_due:'இன்னும் நேரம் உள்ளது', evidence_missing:'சான்று தேவை',
+  uncertain:'உறுதியற்றது', covered:'பட்டியலிடப்பட்டது', reserved:'ஒதுக்கப்பட்டது', disputed:'சர்ச்சை',
+  unsupported:'ஆதரிக்கப்படவில்லை', eligible_provisional:'தற்காலிகத் தகுதி', revision_required:'திருத்தம் தேவை',
+  current:'நடப்பு', stale:'பழைய தரவு', missing:'முழுமையில்லை', degraded:'தடை', conflict:'முரண்பாடு',
+  open:'திறந்தது', held:'நிறுத்தப்பட்டது', in_transit:'அனுப்பப்பட்டது', resolved:'தீர்க்கப்பட்டது',
+  delivered:'வழங்கப்பட்டது', acknowledged:'பெறப்பட்டது', cancelled:'ரத்து செய்யப்பட்டது',
+  draft:'வரைவு', submitted:'சமர்ப்பிக்கப்பட்டது', returned:'திருப்பப்பட்டது', approved:'அங்கீகரிக்கப்பட்டது',
+  rejected:'நிராகரிக்கப்பட்டது', pending:'நிலுவை', accepted:'ஏற்கப்பட்டது', verified:'சரிபார்க்கப்பட்டது',
+  measure:'அளவீடு', check:'சரிபார்ப்பு', quality:'தரம்', inspection:'கள ஆய்வு', review:'ஆய்வு',
+  approve:'ஒப்புதல்', fix:'திருத்தம்', change:'மாற்றம்', sync:'ஒத்திசைவு', credit:'வரவு', reverse:'திருப்பம்',
+  awaiting:'எதிர்பார்ப்பு', partial:'பகுதி', settled:'செலுத்தப்பட்டது', reopened:'மீண்டும் திறக்கப்பட்டது',
+  reversal:'திரும்பப் பெறுதல்', instruction:'அறிவுறுத்தல்', tax:'வரி', failed:'தோல்வி', succeeded:'வெற்றி',
+  queued:'வரிசையில்', published:'வெளியிடப்பட்டது', retired:'ஓய்வு', part:'பகுதி பட்டியல்',
+  final:'இறுதிப் பட்டியல்', running:'தொடர்', single:'ஒற்றை', milestone:'மைல்கல்',
+}
+const label = value => t(String(value ?? '—').replaceAll('_', ' ').replace(/^./, c => c.toUpperCase()),
+  Object.hasOwn(tamilLabels,value) ? tamilLabels[value] : undefined)
 const date = value => value ? new Date(value).toLocaleString(t('en-IN','ta-IN'), {
   timeZone:'Asia/Kolkata',day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit'
 }) : '—'
