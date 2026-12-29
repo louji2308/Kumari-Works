@@ -1,10 +1,17 @@
 """Compile, initialize a NEW test database, exercise API, worker and negative cases."""
-import os,pathlib,subprocess,tempfile,sys,time,urllib.request,json,shutil,base64,secrets
+import argparse,os,pathlib,subprocess,tempfile,sys,time,urllib.request,json,shutil,base64,secrets
 root=pathlib.Path(__file__).resolve().parents[1]
 os.chdir(root)
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--ui', action='store_true', help='Run the browser application journeys on a fresh database')
+args = parser.parse_args()
 env=dict(os.environ)
+if args.ui and not env.get('KW_BROWSER'):
+    parser.error('Set KW_BROWSER to the path to Chromium before running --ui')
 if not env.get('KW_TEST_DATABASE_URL'):sys.exit('Set KW_TEST_DATABASE_URL to a new empty disposable database.')
 env.update(KW_MODE='test',KW_ORIGIN='http://127.0.0.1:18086',KW_SOURCE_TOKEN='',DATABASE_URL=env['KW_TEST_DATABASE_URL'],KW_LISTEN='127.0.0.1:18085',KW_URL='http://127.0.0.1:18085',KW_SOURCE_URL='',KW_SOURCE_FILE='examples/works.csv')
+if args.ui:
+    env['KW_ORIGIN'] = 'http://localhost:5173'
 # Fresh per run and never printed. It seals TOTP secrets for the disposable database only.
 env['KW_SECRET_KEY']=base64.b64encode(secrets.token_bytes(32)).decode()
 def run(*args,**kw):subprocess.run(args,env=env,check=True,**kw)
@@ -23,6 +30,10 @@ with tempfile.TemporaryDirectory() as tmp:
                 urllib.request.urlopen(env['KW_URL']+'/healthz',timeout=.5).read();break
             except OSError:time.sleep(.1)
         else:raise RuntimeError('API failed to start')
+        if args.ui:
+            import web
+            web.run(exe, env, api)
+            sys.exit(0)
         if shutil.which('node'):
             run('node','scripts/snapshot.mjs',input=json.load(open(env['KW_KEYS']))['pd'].encode(),stdout=subprocess.DEVNULL)
             print('PASS JavaScript register snapshot')
@@ -38,4 +49,5 @@ with tempfile.TemporaryDirectory() as tmp:
         print('PASS credential rotation after logout')
         if shutil.which('node'):run('node','tests/client.mjs')
     finally:
-        api.terminate();api.wait(timeout=12)
+        if api.poll() is None:
+            api.terminate();api.wait(timeout=12)
