@@ -45,6 +45,40 @@ func TestRejectSnapshot(t *testing.T) {
 		expectsIssue(t, func() { parseCSV([]byte(s)) })
 	}
 }
+
+// expectsDetail checks the exact message of a rejected CSV. The message names the row and never echoes its contents.
+func expectsDetail(t *testing.T, raw []byte, want string) {
+	t.Helper()
+	defer func() {
+		r := recover()
+		if is, ok := r.(issue); !ok || is.detail != want || strings.Contains(is.detail, "Canal bund") {
+			t.Fatalf("got %v, want detail %q", r, want)
+		}
+	}()
+	parseCSV(raw)
+}
+func TestRejectedRowIsNamed(t *testing.T) {
+	raw, e := os.ReadFile("../../examples/works.csv")
+	if e != nil {
+		t.Fatal(e)
+	}
+	// Line numbers in the file: 1 header, 2 KW-001 ... 5 KW-004 ("Canal bund").
+	edit := func(n int, from, to string) []byte {
+		lines := strings.Split(string(raw), "\n")
+		if !strings.Contains(lines[n-1], from) {
+			t.Fatalf("fixture line %d changed", n)
+		}
+		lines[n-1] = strings.Replace(lines[n-1], from, to, 1)
+		return []byte(strings.Join(lines, "\n"))
+	}
+	// 160.25 m at 1 paisa per metre is not whole paise.
+	expectsDetail(t, edit(5, ",160,0,0,90000,", ",160.25,0,0,1,"), "Row 5: Amount needs review for precision or range")
+	expectsDetail(t, edit(3, "KW-002,", "KW-001,"), "Row 3: Duplicate work KW-001")
+	// A short record is a syntax error at its own line.
+	lines := strings.Split(string(raw), "\n")
+	lines[3] = "KW-003,short"
+	expectsDetail(t, []byte(strings.Join(lines, "\n")), "Row 4: malformed CSV")
+}
 func TestRevision(t *testing.T) {
 	a := func(s string) M { return M{"lines": []M{{"qty": s, "lotId": "A"}}} }
 	if !sameScope(a("100"), a("100.000000")) || sameScope(a("100"), a("10")) {

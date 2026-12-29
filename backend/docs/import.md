@@ -1,6 +1,6 @@
 # Import guide · kw.csv.v1
 
-Use only fictitious data. The backend validates a complete batch atomically. Deliver UTF-8 CSV with one exact header row, 1–1,000 data rows and no blank cells. Fields have a 250-byte limit. Preserve identifiers as text in spreadsheets. Keep a single currency and one item per work. All values on a row need a consistent cut-off. A bill register containing unknown gaps must be marked incomplete.
+Use only fictitious data. The backend validates a complete batch atomically. A rejected batch names the first failing row by its CSV line number, for example `Row 5: Amount needs review for precision or range`, and stores nothing. The row contents are not echoed in the response. Deliver UTF-8 CSV with one exact header row, 1–1,000 data rows and no blank cells. Fields have a 250-byte limit. Preserve identifiers as text in spreadsheets. Keep a single currency and one item per work. All values on a row need a consistent cut-off. A bill register containing unknown gaps must be marked incomplete.
 
 | Fields | Contract |
 |---|---|

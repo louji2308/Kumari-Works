@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/csv"
+	"errors"
 	"fmt"
 	"github.com/shopspring/decimal"
 	"io"
@@ -33,44 +34,65 @@ func parseCSV(raw []byte) []M {
 	r := csv.NewReader(bytes.NewReader(raw))
 	r.TrimLeadingSpace = true
 	rows, e := r.ReadAll()
+	var syntax *csv.ParseError
+	if errors.As(e, &syntax) {
+		fail(422, "INVALID", "Row "+strconv.Itoa(syntax.Line)+": malformed CSV")
+	}
 	input(e == nil && len(rows) > 1 && len(rows) <= 1001, "Provide 1 to 1000 valid CSV rows")
 	input(strings.Join(rows[0], ",") == cols, "Use the exact columns in examples/works.csv")
 	a := []M{}
 	seen := map[string]bool{}
 	for i, row := range rows[1:] {
-		x := M{}
-		for j, v := range row {
-			v = strings.TrimSpace(v)
-			input(v != "" && len(v) <= 250, "Blank or long cell in row "+strconv.Itoa(i+2))
-			x[rows[0][j]] = v
-		}
-		code := get(x, "code")
-		input(!seen[code], "Duplicate work "+code)
-		seen[code] = true
-		for _, k := range []string{"progressBps", "triggerBps", "estimatePaise", "ratePaise", "revision"} {
-			n := num(x[k])
-			input(n >= 0 && n <= 9007199254740991, "Integer out of range")
-			x[k] = n
-		}
-		for _, k := range []string{"checked", "scopeApproved", "registerComplete"} {
-			input(x[k] == "true" || x[k] == "false", "Use true or false for "+k)
-			x[k] = x[k] == "true"
-		}
-		input(has([]string{"running", "single", "monthly", "service", "retention", "advance", "milestone"}, get(x, "basis")), "Unknown basis")
-		input(has([]string{"accepted", "missing", "rejected", "not_required"}, get(x, "qc")), "Unknown QC state")
-		input(num(x["triggerBps"]) <= 10000 && num(x["progressBps"]) <= 10000 && num(x["ratePaise"]) > 0 && num(x["revision"]) > 0, "Invalid progress, rate or revision")
-		cap := d(x["capQty"])
-		measured := d(x["measuredQty"])
-		used := d(x["coveredQty"]).Add(d(x["reservedQty"]))
-		input(cap.IsPositive() && used.LessThanOrEqual(measured), "Prior scope exceeds measured quantity")
-		gross(measured, num(x["ratePaise"]))
-		if x["asOf"] != "TEST_NOW" {
-			_, e := time.Parse(time.RFC3339, get(x, "asOf"))
-			input(e == nil, "Invalid asOf")
-		}
-		a = append(a, x)
+		atRow(i+2, func() {
+			x := M{}
+			for j, v := range row {
+				v = strings.TrimSpace(v)
+				input(v != "" && len(v) <= 250, "Blank or long cell")
+				x[rows[0][j]] = v
+			}
+			code := get(x, "code")
+			input(!seen[code], "Duplicate work "+code)
+			seen[code] = true
+			for _, k := range []string{"progressBps", "triggerBps", "estimatePaise", "ratePaise", "revision"} {
+				n := num(x[k])
+				input(n >= 0 && n <= 9007199254740991, "Integer out of range")
+				x[k] = n
+			}
+			for _, k := range []string{"checked", "scopeApproved", "registerComplete"} {
+				input(x[k] == "true" || x[k] == "false", "Use true or false for "+k)
+				x[k] = x[k] == "true"
+			}
+			input(has([]string{"running", "single", "monthly", "service", "retention", "advance", "milestone"}, get(x, "basis")), "Unknown basis")
+			input(has([]string{"accepted", "missing", "rejected", "not_required"}, get(x, "qc")), "Unknown QC state")
+			input(num(x["triggerBps"]) <= 10000 && num(x["progressBps"]) <= 10000 && num(x["ratePaise"]) > 0 && num(x["revision"]) > 0, "Invalid progress, rate or revision")
+			cap := d(x["capQty"])
+			measured := d(x["measuredQty"])
+			used := d(x["coveredQty"]).Add(d(x["reservedQty"]))
+			input(cap.IsPositive() && used.LessThanOrEqual(measured), "Prior scope exceeds measured quantity")
+			gross(measured, num(x["ratePaise"]))
+			if x["asOf"] != "TEST_NOW" {
+				_, e := time.Parse(time.RFC3339, get(x, "asOf"))
+				input(e == nil, "Invalid asOf")
+			}
+			a = append(a, x)
+		})
 	}
 	return a
+}
+
+// atRow prefixes a row-level validation failure with its CSV line, so the operator can find the row.
+// Only the line number is added. The row contents never reach the error response.
+func atRow(line int, validate func()) {
+	defer func() {
+		if v := recover(); v != nil {
+			if is, ok := v.(issue); ok {
+				is.detail = "Row " + strconv.Itoa(line) + ": " + is.detail
+				panic(is)
+			}
+			panic(v)
+		}
+	}()
+	validate()
 }
 func (a *App) load(ctx context.Context) ([]byte, error) {
 	if a.Source != "" {

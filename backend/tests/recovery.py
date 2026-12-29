@@ -1,5 +1,5 @@
 """Run immediately after the test journey, with the API still running."""
-import subprocess,os,pathlib,urllib.request,json,uuid,sys,threading,http.server
+import subprocess,os,pathlib,urllib.error,urllib.request,json,uuid,sys,threading,http.server
 tokens=json.load(open(os.environ["KW_KEYS"]))
 base=os.environ.get("KW_URL","http://127.0.0.1:8080")+"/api/v1/"
 def get(path):
@@ -35,6 +35,17 @@ before=get('dashboard')
 assert batch(fresh)['changed']==1
 VALUE=37500000
 assert get('dashboard')['unbilledPaise']==before['unbilledPaise']+VALUE
+# A row that cannot be stored exactly rejects the whole batch and names its line. The register does not change.
+bad=lines[:4]+[lines[4].replace(',160,0,0,90000,',',160.25,0,0,1,')]+lines[5:]
+try:
+    batch('\n'.join(bad)+'\n')
+    raise AssertionError('batch with a fractional paise row was accepted')
+except urllib.error.HTTPError as e:
+    problem=json.load(e)
+    assert e.code==422 and problem['detail']=='Row 5: Amount needs review for precision or range',problem
+    assert 'Canal bund' not in json.dumps(problem)
+assert get('dashboard')['unbilledPaise']==before['unbilledPaise']+VALUE
+print('PASS a rejected row is named by its line and the batch changes nothing')
 with http.server.HTTPServer(('127.0.0.1',0),Source) as httpd:
     threading.Thread(target=httpd.serve_forever,daemon=True).start()
     src='http://127.0.0.1:'+str(httpd.server_port)
