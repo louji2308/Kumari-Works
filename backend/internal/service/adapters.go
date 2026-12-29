@@ -151,6 +151,8 @@ func readRows(raw []byte, format string) []fields {
 	case "csv":
 		r := csv.NewReader(bytes.NewReader(raw))
 		r.TrimLeadingSpace = true
+		// Leave absent trailing fields empty so the preview can identify them.
+		r.FieldsPerRecord = -1
 		var table [][]string
 		for {
 			row, err := r.Read()
@@ -170,11 +172,15 @@ func tableRows(table [][]string) []fields {
 	input(len(table) > 1 && len(table[0]) <= 22, "Provide a register header and data")
 	rows := make([]fields, 0, len(table)-1)
 	for _, values := range table[1:] {
+		input(len(values) <= len(table[0]), "More fields than the register header")
 		row := fields{}
 		for i, key := range table[0] {
 			_, duplicate := row[key]
 			input(!duplicate, "Duplicate column in header")
-			row[key] = values[i]
+			row[key] = ""
+			if i < len(values) {
+				row[key] = values[i]
+			}
 		}
 		rows = append(rows, row)
 	}
@@ -288,20 +294,21 @@ func workbook(raw []byte) [][]string {
 		total += f.UncompressedSize64
 		files[name] = f
 	}
-	read := func(name string, dest any) {
+	read := func(name string) []byte {
 		f := files[name]
 		input(f != nil, "Missing workbook part")
 		r, err := f.Open()
 		input(err == nil, "Cannot open worksheet")
 		defer r.Close()
 		data, err := io.ReadAll(io.LimitReader(r, int64(f.UncompressedSize64)+1))
-		input(err == nil && xml.Unmarshal(data, dest) == nil, "Invalid workbook XML")
+		input(err == nil, "Invalid workbook part")
+		return data
 	}
 	var shared struct {
 		Strings []string `xml:"si>t"`
 	}
 	if files["xl/sharedstrings.xml"] != nil {
-		read("xl/sharedstrings.xml", &shared)
+		input(xml.Unmarshal(read("xl/sharedstrings.xml"), &shared) == nil, "Invalid workbook text table")
 	}
 	type cell struct {
 		Ref     string  `xml:"r,attr"`
@@ -310,37 +317,56 @@ func workbook(raw []byte) [][]string {
 		Value   string  `xml:"v"`
 		Inline  string  `xml:"is>t"`
 	}
-	var sheet struct {
-		Rows []struct {
-			Cells []cell `xml:"c"`
-		} `xml:"sheetData>row"`
-	}
-	read("xl/worksheets/sheet1.xml", &sheet)
-	input(len(sheet.Rows) <= 1001, "Worksheet exceeds 1,000 works")
+	decoder := xml.NewDecoder(bytes.NewReader(read("xl/worksheets/sheet1.xml")))
 	var table [][]string
-	for i, row := range sheet.Rows {
-		values := make([]string, 22)
-		for _, c := range row.Cells {
-			input(c.Formula == nil && len(c.Ref) > 1 && c.Ref[0] >= 'A' && c.Ref[0] <= 'V' && c.Ref[1:] == strconv.Itoa(i+1), "Use consecutive rows and literal cells A through V")
-			col := int(c.Ref[0] - 'A')
-			input(values[col] == "", "Duplicate workbook cell")
-			switch c.Kind {
-			case "s":
-				n, err := strconv.Atoi(c.Value)
-				input(err == nil && n >= 0 && n < len(shared.Strings), "Unknown workbook text reference")
-				values[col] = shared.Strings[n]
-			case "inlineStr":
-				values[col] = c.Inline
-			case "b":
-				input(c.Value == "0" || c.Value == "1", "Invalid boolean cell")
-				values[col] = strconv.FormatBool(c.Value == "1")
-			case "", "n":
-				values[col] = c.Value
-			default:
-				input(false, "Use plain text, numbers and booleans only")
-			}
+	var elements []string
+	var seen [22]bool
+	for {
+		token, err := decoder.Token()
+		if err == io.EOF {
+			break
 		}
-		table = append(table, values)
+		input(err == nil, "Invalid workbook XML")
+		switch element := token.(type) {
+		case xml.StartElement:
+			elements = append(elements, element.Name.Local)
+			switch strings.Join(elements, "/") {
+			case "worksheet", "worksheet/sheetData":
+			case "worksheet/sheetData/row":
+				input(len(table) < 1001, "Worksheet exceeds 1,000 works")
+				table = append(table, make([]string, 22))
+				seen = [22]bool{}
+			case "worksheet/sheetData/row/c":
+				var c cell
+				input(decoder.DecodeElement(&c, &element) == nil, "Invalid workbook cell")
+				elements = elements[:len(elements)-1]
+				input(c.Formula == nil && len(c.Ref) > 1 && c.Ref[0] >= 'A' && c.Ref[0] <= 'V' && c.Ref[1:] == strconv.Itoa(len(table)), "Use consecutive rows and literal cells A through V")
+				col := int(c.Ref[0] - 'A')
+				input(!seen[col], "Duplicate workbook cell")
+				seen[col] = true
+				values := table[len(table)-1]
+				switch c.Kind {
+				case "s":
+					n, err := strconv.Atoi(c.Value)
+					input(err == nil && n >= 0 && n < len(shared.Strings), "Unknown workbook text reference")
+					values[col] = shared.Strings[n]
+				case "inlineStr":
+					values[col] = c.Inline
+				case "b":
+					input(c.Value == "0" || c.Value == "1", "Invalid boolean cell")
+					values[col] = strconv.FormatBool(c.Value == "1")
+				case "", "n":
+					values[col] = c.Value
+				default:
+					input(false, "Use plain text, numbers and booleans only")
+				}
+			default:
+				input(decoder.Skip() == nil, "Invalid workbook XML")
+				elements = elements[:len(elements)-1]
+			}
+		case xml.EndElement:
+			elements = elements[:len(elements)-1]
+		}
 	}
 	return table
 }

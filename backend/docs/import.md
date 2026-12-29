@@ -35,7 +35,7 @@ CSV, JSON, XML, Excel and database snapshots go through one register parser. The
 
 ### Reviewed upload
 
-In **Data sources**, sign in as `data` and choose a file. Check the preview and any issues. **Missing information** indicates a required field is absent, blank or null. **Invalid data** covers malformed input, duplicates, invalid quantities and revision conflicts. Row numbers count records from one. Row zero identifies a file error. One issue per affected record is shown. Correct the file and stage a new batch. All publication is atomic.
+In **Data sources**, sign in as `data` and choose a file. Check the preview and any issues. **Missing information** indicates a required field is absent, blank or null, including omitted trailing CSV fields. **Invalid data** covers malformed input, duplicates, invalid quantities and revision conflicts. Row numbers count records from one. Row zero identifies a file error. One issue per affected record is shown. Correct the file and stage a new batch. All publication is atomic.
 
 A different officer (`pd`) opens the review queue, checks the first ten canonical records and the original bytes, then publishes the checksum. The API rechecks the digest, the version and the latest source state. Repeating an identical upload finds the existing batch. Downloaded files contain original, untrusted bytes. Restrict uploads to synthetic files from trusted operators.
 

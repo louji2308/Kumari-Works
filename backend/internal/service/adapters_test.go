@@ -58,15 +58,35 @@ func TestMalformedRegisters(t *testing.T) {
 	} {
 		expectsIssue(t, func() { parseRegister([]byte(invalid)) })
 	}
-	var raw bytes.Buffer
-	w := zip.NewWriter(&raw)
-	sheet, err := w.Create("xl/worksheets/sheet1.xml")
+	for _, cells := range []string{
+		`<c r="A1"><f>1+1</f><v>2</v></c>`,
+		`<c r="A1"/><c r="A1"><v>2</v></c>`,
+	} {
+		var raw bytes.Buffer
+		w := zip.NewWriter(&raw)
+		sheet, err := w.Create("xl/worksheets/sheet1.xml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(sheet, `<worksheet><sheetData><row>%s</row></sheetData></worksheet>`, cells)
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		expectsIssue(t, func() { workbook(raw.Bytes()) })
+	}
+}
+
+func TestShortCSVRowReportsMissingField(t *testing.T) {
+	data, err := os.ReadFile("../../examples/works.csv")
 	if err != nil {
 		t.Fatal(err)
 	}
-	fmt.Fprint(sheet, `<worksheet><sheetData><row><c r="A1"><f>1+1</f><v>2</v></c></row></sheetData></worksheet>`)
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
+	lines := strings.Split(string(data), "\n")
+	short := lines[1][:strings.LastIndex(lines[1], ",")]
+	rows := readRows([]byte(lines[0]+"\n"+short), "csv")
+	var issues []M
+	inspect(&issues, 1, func() { canonical(rows[0]) })
+	if len(issues) != 1 || issues[0]["code"] != "INCOMPLETE" || issues[0]["column"] != "asOf" || issues[0]["row"] != 1 {
+		t.Fatalf("expected missing asOf on record 1, got %v", issues)
 	}
-	expectsIssue(t, func() { workbook(raw.Bytes()) })
 }

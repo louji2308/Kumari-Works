@@ -128,7 +128,7 @@ Lists generally return items, total and nextCursor. Send the returned cursor unc
 # Import a new work
 *05   /   TNRD ADAPTER BOUNDARY     •     PROFILE kw.csv.v1*
 
-The scheduled source accepts the same CSV shape as the reviewed import route. For a real TNRD interface, map the authorized response into the internal representation only after the department supplies the format, cut-off and data ownership rules.
+Scheduled snapshots and reviewed uploads use the same register mapping. See [the import profiles](import.md#input-profiles) for CSV, JSON, XML and Excel. For a real TNRD interface, map the authorized response once the department supplies the format, cut-off and data ownership rules.
 
 ## Select one input path
 
@@ -136,8 +136,8 @@ The scheduled source accepts the same CSV shape as the reviewed import route. Fo
 |---|---|
 | Native test file | Set KW_SOURCE_FILE to examples/works.csv and run kw sync. Make changes on a copy |
 | Loopback mock | Start python scripts/mock-source.py on the API host. Set KW_SOURCE_URL to http://127.0.0.1:8090/snapshot.csv in the native worker |
-| Reviewed upload | data uploads a CSV and requests a preview. A separate pd identity compares the checksum and commits the batch |
-| Trusted test workbook | Convert with scripts/xlsx-to-csv.py, inspect the result, then use the CSV path. The API itself accepts CSV |
+| Reviewed upload | `data` uploads the file and requests a preview. A separate `pd` identity checks the preview, original file and checksum before publishing |
+| Trusted test workbook | Upload `examples/works.xlsx` directly through the reviewed upload path |
 
 ## A five-minute acceptance exercise
 
