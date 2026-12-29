@@ -1,5 +1,5 @@
 """Run immediately after the test journey, with the API still running."""
-import subprocess,os,pathlib,urllib.request,json,tempfile,uuid,sys,threading,http.server
+import subprocess,os,pathlib,urllib.request,json,uuid,sys,threading,http.server
 tokens=json.load(open(os.environ["KW_KEYS"]))
 base=os.environ.get("KW_URL","http://127.0.0.1:8080")+"/api/v1/"
 def get(path):
