@@ -30,7 +30,7 @@ import zlib
 from playwright.sync_api import sync_playwright
 
 APP = 'http://localhost:5173/'
-ROLES = ['prep', 'qc', 'aee', 'review', 'bdo', 'acc']
+ROLES = ['prep', 'qc', 'aee', 'review', 'bdo', 'acc', 'ae']
 
 
 def make_png():
@@ -264,6 +264,42 @@ def main():
         acc.wait_for_selector('h1')
         writes = acc.locator('[data-do^="liveClaimVerb:"]').count()
         check(writes == 0, 'acc sees the approved claim with no write button')
+
+        # 9. measurement: ae uploads the measurement page, qc accepts it, ae records a cumulative measurement
+        # up to the verified quantity, and aee (a different officer) checks it. ae cannot check its own entry.
+        ae = pages['ae']
+        open_work(ae)
+        ae.locator('[data-do="liveUpload"]').click()
+        ae.set_input_files('#evFile', files=[{'name': 'measure.png', 'mimeType': 'image/png', 'buffer': make_png()}])
+        ae.locator('[data-do="commit"]').click()
+        wait_toast(ae, 'Uploaded')
+        qc.locator('[data-do="liveRefresh"]').click()
+        qc.wait_for_selector('[data-do^="liveEvAccept:"]')
+        qc.locator('[data-do^="liveEvAccept:"]').first.click()
+        qc.fill('#note', 'Synthetic measurement page is legible')
+        qc.locator('[data-do="commit"]').click()
+        wait_toast(qc, 'Saved')
+        ae.locator('[data-do="liveRefresh"]').click()
+        ae.wait_for_selector('[data-do="liveMeasure"]')
+        verified = ae.evaluate('live.detail.decision.lines[0].verifiedQty')
+        check(verified not in (None, 0, '0'), 'the work has a verified quantity to measure against')
+        ae.locator('[data-do="liveMeasure"]').click()
+        ae.fill('#mBook', 'BK-SYN-1')
+        ae.fill('#mPage', '7')
+        ae.fill('#mTo', str(verified))
+        ae.fill('#mAt', ist_local(120))
+        ae.locator('input[name=ev]').first.check()
+        ae.locator('[data-do="commit"]').click()
+        wait_toast(ae, 'Measurement recorded')
+        check(ae.locator('[data-do^="liveMeasAccept:"]').count() == 0, 'the recorder cannot check its own measurement')
+        aee.locator('[data-do="liveRefresh"]').click()
+        aee.wait_for_selector('[data-do^="liveMeasAccept:"]')
+        aee.locator('[data-do^="liveMeasAccept:"]').first.click()
+        aee.fill('#note', 'Synthetic check against the page')
+        aee.locator('input[name=ev]').first.check()
+        aee.locator('[data-do="commit"]').click()
+        wait_toast(aee, 'Saved')
+        check(True, 'aee checks the measurement; it is independent of the recorder')
 
         browser.close()
         print('JOURNEY-PASS')

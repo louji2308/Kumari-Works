@@ -1443,6 +1443,9 @@ function click(a){
  case 'liveUpload':return liveUploadSheet()
  case 'liveEvAccept':return liveEvReview(arg,true)
  case 'liveEvReject':return liveEvReview(arg,false)
+ case 'liveMeasure':return liveMeasureSheet()
+ case 'liveMeasAccept':return liveMeasCheck(arg,true)
+ case 'liveMeasReject':return liveMeasCheck(arg,false)
  case 'work':return go('detail',{w:arg})
  case 'tab':view.tab=arg;return render()
  case 'rules':return go('rules',{w:view.w})
@@ -1674,8 +1677,8 @@ async function liveFetchWork(id){
  redraw()
  try{
   const kw=await liveKw(),path='works/'+encodeURIComponent(id)
-  const [work,elig,claims,tasks,evidence]=await Promise.all([kw.request(path),kw.request(path+'/eligibility'),kw.request(path+'/claims?limit=50'),kw.request(path+'/tasks?limit=50'),kw.request(path+'/evidence?limit=50')])
-  live.detail={id,state:'ok',work,decision:elig.items[0]??null,claims:claims.items,tasks:tasks.items,evidence:evidence.items}
+  const [work,elig,claims,tasks,evidence,measurements]=await Promise.all([kw.request(path),kw.request(path+'/eligibility'),kw.request(path+'/claims?limit=50'),kw.request(path+'/tasks?limit=50'),kw.request(path+'/evidence?limit=50'),kw.request(path+'/measurements?limit=50')])
+  live.detail={id,state:'ok',work,decision:elig.items[0]??null,claims:claims.items,tasks:tasks.items,evidence:evidence.items,measurements:measurements.items}
  }catch(e){
   live.detail={id,state:'error',error:liveFailed(e)}
  }
@@ -1751,6 +1754,7 @@ function liveWorkView(){
   `<h3>${tr('Claims')}</h3>`+((d.claims||[]).map(liveClaimRow).join('')||empty('No claims for this work yet.'))+
   `<h3>${tr('Tasks')}</h3>`+((d.tasks||[]).map(liveTaskRow).join('')||empty('No tasks for this work yet.'))+
   `<h3>${tr('Evidence')}</h3>`+(liveCan('upload')&&liveCan('evidence')?`<div class="chips">${btn('liveUpload','Upload evidence','')}</div>`:'')+((d.evidence||[]).map(liveEvRow).join('')||empty('No evidence for this work yet.'))+
+  `<h3>${tr('Measurements')}</h3>`+(liveCan('measure')&&line?`<div class="chips">${btn('liveMeasure','Record measurement','')}</div>`:'')+((d.measurements||[]).map(liveMeasRow).join('')||empty('No measurements for this work yet.'))+
   `<small>API id ${esc(w.id)}</small>`
 }
 /* Connected writes (docs/PHASES-3-8-PLAN.md section 3). The server is authoritative: buttons are a convenience,
@@ -2018,6 +2022,46 @@ function liveEvReview(id,accept){
   if(!reason)return err('Enter a reason')
   const reload=async()=>{await liveFetchWork(live.detail.id);return live.detail?.evidence?.find(x=>x.id===id)??null}
   return liveCommit('evidence/'+encodeURIComponent(id)+'/review',{accept,reason},e.version,{before:e,keys:['state','reason'],reload})
+ })
+}
+// Measurements: the recorder enters cumulative quantities with accepted evidence; a different officer checks them.
+// The server enforces the item, unit, scope and independence rules; these checks only catch obvious input errors.
+const liveMeasRow=m=>panel(liveMetric('Book / page',`${liveValue(m.entry?.bookRef)} / ${liveValue(m.entry?.page)}`)+
+ liveMetric('Quantity',`${liveValue(m.entry?.fromQty)} → ${liveValue(m.entry?.toQty)} ${liveValue(m.entry?.unit)}`)+liveMetric('State',liveValue(m.state))+
+ (m.state==='pending'&&liveCan('check')?`<div class="chips">${btn('liveMeasAccept:'+m.id,'Accept','on')}${btn('liveMeasReject:'+m.id,'Reject','')}</div>`:''))
+function liveMeasureSheet(){
+ const d=live.detail,line=(d?.decision?.lines||[])[0]
+ if(!line)return err('No BOQ line is available for this work.')
+ ask('Record measurement',message(`Unit ${esc(liveValue(line.unit))}. Enter cumulative quantities from the measurement book. Another officer must check it.`,'info')+
+  `<label class="field">Book reference<input id="mBook" maxlength="200" autocomplete="off"></label>`+
+  `<label class="field">Page<input id="mPage" maxlength="200" autocomplete="off"></label>`+
+  `<label class="field">From quantity<input id="mFrom" inputmode="decimal" value="0" autocomplete="off"></label>`+
+  `<label class="field">To quantity<input id="mTo" inputmode="decimal" autocomplete="off"></label>`+
+  `<label class="field">Measured on (IST)<input id="mAt" type="datetime-local"></label>`+liveEvidenceChoices(d.evidence),
+  'Record',()=>liveDoMeasure(line,d.id))
+}
+async function liveDoMeasure(line,w){
+ const book=val('mBook'),page=val('mPage'),from=val('mFrom'),to=val('mTo'),at=liveIST(val('mAt')),ev=liveChosen()
+ if(!book||!page)return err('Enter the book reference and page')
+ if(!liveQty.test(from)||!liveQty.test(to))return err('Quantities use digits with at most 6 decimals')
+ if(liveScaled(to)<=liveScaled(from))return err('The to quantity must be more than the from quantity')
+ if(!at)return err('Enter the measurement date and time (IST)')
+ if(!ev.length)return err('Choose at least one accepted evidence item')
+ const body={workId:w,itemId:line.itemId,bookRef:book,page,fromQty:from,toQty:to,unit:line.unit,measuredAt:at,evidenceIds:ev}
+ const r=await liveWrite('measurements',body,undefined)
+ if(!r.ok)return err(r.text)
+ closeSheet();await liveFetchWork(w);toast('Measurement recorded. Another officer must check it.')
+}
+function liveMeasCheck(id,accept){
+ const m=live.detail?.measurements?.find(x=>x.id===id)
+ if(!m)return
+ ask(accept?'Accept measurement':'Reject measurement',message('Choose accepted evidence and give a reason. You cannot check a measurement you recorded.','info')+
+  field('Reason','note','area')+liveEvidenceChoices(live.detail.evidence),accept?'Accept':'Reject',()=>{
+  const reason=val('note'),ev=liveChosen()
+  if(!reason)return err('Enter a reason')
+  if(!ev.length)return err('Choose at least one accepted evidence item')
+  const reload=async()=>{await liveFetchWork(live.detail.id);return live.detail?.measurements?.find(x=>x.id===id)??null}
+  return liveCommit('measurements/'+encodeURIComponent(id)+'/check',{accept,reason,evidenceIds:ev},m.version,{before:m,keys:['state'],reload})
  })
 }
 function liveTasksView(){
