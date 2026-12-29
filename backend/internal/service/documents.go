@@ -11,11 +11,11 @@ import (
 )
 
 func (q *req) artifact(id string) M {
-	return q.one("select jsonb_build_object('id',id,'version',version,'state',state,'sha256',sha256,'expiresAt',expires_at,'receivedBytes',octet_length(content)) from artifacts where id=$1 and (uploader=$2 or exists(select from evidence where artifact_id=$1))", id, q.user)
+	return q.one("select jsonb_build_object('id',id,'version',version,'state',state,'sha256',sha256,'expiresAt',expires_at,'receivedBytes',octet_length(content)) from artifacts where id=$1 and (uploader=$2 or exists(select from evidence e where e.artifact_id=$1 and kw.visible_work(e.work_id)))", id, q.user)
 }
 func (q *req) content(id string) []byte {
 	var data []byte
-	check(q.scan("select content from artifacts where id=$1 and state='clean' and (uploader=$2 or exists(select from evidence where artifact_id=$1) or ($3 and metadata->>'kind'='import' and exists(select from batches where artifact_id=$1)) or ($4 and metadata->>'kind'='policy' and exists(select from rule_versions where source_doc=$1)))", id, q.user, q.allowed("publish"), q.allowed("policy_review")).Scan(&data))
+	check(q.scan("select content from artifacts where id=$1 and state='clean' and (uploader=$2 or exists(select from evidence e where e.artifact_id=$1 and kw.visible_work(e.work_id)) or (kw.is_district() and $3 and metadata->>'kind'='import' and exists(select from batches where artifact_id=$1)) or (kw.is_district() and $4 and metadata->>'kind'='policy' and exists(select from rule_versions where source_doc=$1)))", id, q.user, q.allowed("publish"), q.allowed("policy_review")).Scan(&data))
 	return data
 }
 func (q *req) verifyEvidence(w string, ids any) {
@@ -36,6 +36,7 @@ func (q *req) documents() any {
 			input(q.Mode == "test", "Test policies only")
 		} else {
 			input(b["workId"] != nil, "Evidence work ID required")
+			q.workArg(b, "workId")
 		}
 		id = q.str("insert into artifacts(uploader,object_key,sha256,state,metadata,expires_at) values($1,$2,$3,'awaiting_upload',$4,$5) returning id::text", q.user, uid(), b["sha256"], b, q.now.Add(time.Hour))
 		return q.artifact(id)
@@ -76,7 +77,7 @@ func (q *req) documents() any {
 		return M{"url": "/api/v1/artifacts/" + id + "/content", "expiresAt": q.now.Add(5 * time.Minute)}
 	case "/evidence":
 		art := get(b, "artifactId")
-		w := get(b, "workId")
+		w := q.workArg(b, "workId")
 		require(q.exec("update artifacts set metadata=metadata||$4::jsonb where id=$1 and uploader=$2 and state='clean' and metadata->>'workId'=$3 and metadata->>'kind'='evidence' and not exists(select from evidence where artifact_id=$1)", art, q.user, w, M{"capture": b["capture"]}) == 1, "Invalid or already linked upload")
 		if b["claimId"] != nil {
 			require(q.str("select work_id::text from claims where id=$1", b["claimId"]) == w, "Wrong claim")
@@ -110,7 +111,7 @@ func (q *req) documents() any {
 		ids := []string{}
 		for _, v := range list(b["items"]) {
 			x := v.(M)
-			w := get(x, "workId")
+			w := q.workArg(x, "workId")
 			t := q.str("select id::text from task_api where work_id=$1 and stage='quality' and exited_at is null limit 1", w)
 			q.alert(t, q.owner("qc"), 0, q.now, get(x, "reportRef"), q.key)
 			q.audit(w, "", t, "ReportRequested", b)
@@ -118,7 +119,7 @@ func (q *req) documents() any {
 		}
 		return q.job("reports", ids)
 	case "/measurements":
-		w := get(b, "workId")
+		w := q.workArg(b, "workId")
 		sn := q.snapshot(w)
 		x := sn["row"].(M)
 		require(sn["item"] == b["itemId"] && x["unit"] == b["unit"] && d(b["toQty"]).GreaterThan(d(b["fromQty"])) && d(b["toQty"]).LessThanOrEqual(d(x["capQty"])), "Check item, unit or scope")
@@ -156,12 +157,12 @@ func (q *req) export() any {
 	switch kind {
 	case "payments":
 		q.must("finance")
-		rows = q.all(moneySQL)
+		rows = q.all(moneySQL + " where kw.visible_work(work_id)")
 	case "works":
 		rows = q.works(false)
 	case "audit":
 		q.must("audit")
-		rows = q.all(eventSQL + "order by at_time")
+		rows = q.all(eventSQL + "where kw.visible_work(work_id) or (work_id is null and kw.is_district()) order by at_time")
 	}
 	buf := bytes.Buffer{}
 	c := csv.NewWriter(&buf)

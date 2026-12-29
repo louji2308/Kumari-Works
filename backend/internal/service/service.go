@@ -171,6 +171,8 @@ func (q *req) authenticate() {
 		fail(401, "LOGIN", "Access expired or revoked")
 	}
 	check(e)
+	// Work visibility functions in db/003_scope.sql read this value for the rest of the transaction.
+	q.str("select set_config('kw.assignment', $1, true)", q.assignment)
 }
 
 //go:embed routes.json
@@ -302,6 +304,7 @@ func (a *App) handle(w http.ResponseWriter, r *http.Request, rt route, in, out *
 		q.must(rt.Perm)
 	}
 	q.clock()
+	q.scopePath(r, rt.Path)
 	var result any
 	op := r.Method + " " + r.URL.Path
 	digest := hash(append([]byte(r.Header.Get("If-Match")+"|"), q.data...))

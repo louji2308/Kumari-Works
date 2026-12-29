@@ -131,7 +131,7 @@ func (a *App) Init(ctx context.Context) (map[string]string, error) {
 				role = "prep"
 			}
 			user := q.str("insert into officers(subject,display_name) values($1,$2) returning id::text", k, "Local "+k)
-			as := q.str("insert into assignments(officer_id,role_code,valid_during,order_ref,scope,acting) values($1,$2,tstzrange(now(),null),'LOCAL-ONLY','{}',$3) returning id::text", user, role, k == "alternate")
+			as := q.str("insert into assignments(officer_id,role_code,valid_during,order_ref,scope,acting) values($1,$2,tstzrange(now(),null),'LOCAL-ONLY','{\"district\":true}',$3) returning id::text", user, role, k == "alternate")
 			raw := make([]byte, 32)
 			_, e := rand.Read(raw)
 			check(e)
@@ -139,6 +139,15 @@ func (a *App) Init(ctx context.Context) (map[string]string, error) {
 			tokens[k] = token
 			q.exec("insert into identities values($1,$2,$3,now()+interval '7 days')", hash([]byte(token)), as, append(grants, "read", "self", "download", "evaluate"))
 		}
+		// A test identity limited to one scheme (PIPE). It exercises work-level scope in tests/scope.py.
+		scoped := q.str("insert into officers(subject,display_name) values('ae-pipe','Local ae-pipe') returning id::text")
+		as := q.str(`insert into assignments(officer_id,role_code,valid_during,order_ref,scope,acting) values($1,'ae',tstzrange(now(),null),'LOCAL-ONLY','{"schemes":["PIPE"]}',false) returning id::text`, scoped)
+		raw := make([]byte, 32)
+		_, e := rand.Read(raw)
+		check(e)
+		token := hex.EncodeToString(raw)
+		tokens["ae-pipe"] = token
+		q.exec("insert into identities values($1,$2,$3,now()+interval '7 days')", hash([]byte(token)), as, []string{"measure", "evidence", "upload", "act", "receive", "read", "self", "download", "evaluate"})
 	})
 	return tokens, err
 }
