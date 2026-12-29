@@ -22,7 +22,7 @@ Status: planning document. No application code was changed to produce it. Writte
 1. **No work-level authorization.** Every identity gets `read`, `download` and `evaluate` (`worker.go` Init grants). `works(false)` (`query.go:42`) returns every work. Permission checks are per operation only, not per block, scheme or assignment. `gates.md` confirms "no per-block isolation". This blocks any real multi-officer deployment.
 2. **Evidence and artifacts readable district-wide.** `content()` (`documents.go:16-20`) returns any evidence artifact to any identity with `download`, which is every identity. `artifact()` has the same issue.
 3. **Change feed not scoped.** `/mobile/changes` (`query.go:348-362`) returns work IDs and change kinds for the whole district to any `read` identity.
-4. **One bad row can break the register.** `calculate()` calls `gross(free, rate)` (`source.go:239`). `gross` panics with 422 when value is not whole paise. `register()` calls `calculate` for every work, so one fractional value (for example covered 0.25 at rate 1) turns `/works` and `/dashboard` into 422 for everyone. The design says fractional paise need *review*, not a global failure. Verify with a unit test.
+4. **One fractional-paise row blocks the whole import (corrected).** A row whose covered quantity is fractional and whose value is not whole paise is rejected by `/test/batch` with a generic 422 ("Amount needs review for precision or range"). The batch rolls back and no row is named. Verified by probe: `/works` and `/dashboard` stayed 200 afterwards. The design expects a per-work review state instead, so the fix is per-row reporting, not a register fix.
 5. **Worker failure is district-wide.** Any failed source fetch in `Step` (`worker.go`, error path) marks the whole register `conflict` and re-evaluates every work, which suppresses eligibility across the district. A transient timeout is treated the same as a bad file.
 6. **Local measurements diverge from the source record.** `/measurements/{id}/check` writes into `source_snapshots.row_data` (`documents.go:144`) but not `source_records`. The next import of the same revision will overwrite it. Needs an explicit local overlay model.
 7. **Labels are English only.** `labels` is `{"en": ...}` (`source.go:137`, `works()`), and blocks are the same. No Tamil name field exists in the CSV profile or schema.
@@ -30,6 +30,12 @@ Status: planning document. No application code was changed to produce it. Writte
 9. **CORS allows one exact origin** (`service.go:210`). The Android WebView origin must be added and tested.
 10. **Stubs.** `calendars` schedule is a stub. `packages` exist but a work has only one `package_id`. `works` has `physical_state` and `contract_state` only. `retention`, `maintenance` and `advance` evaluators do not exist. Only kw.csv.v1 CSV is accepted.
 11. **Stated but unverified:** `/evidence/requests` and several alerts use `q.key` as a policy label. Not a bug yet; flagged for review.
+
+## 1a. Progress log
+
+- **Phase 0 (done):** Go `vet` and `go test -race` pass (golang:1.25 container, go1.25.14, modules verified). `tests/run.py` (the CI journey) passes on a fresh PostgreSQL 16 container: 94 operations, 9 expected failures, worker, upload, JS client and credential rotation. `db/check.sql` was not run.
+- **Phase 1 (in progress):** connected read-only view added to `frontend/index.html`: connect sheet with a password-type token field, summary (`/dashboard`), paginated register (`/works`), work detail with eligibility, blockers and source reference. Verified with `tools/ui_smoke.py` against a disposable API: wrong token, correct token, 8 works, KW-001 detail, token not stored, Tamil labels, disconnect, and visible failure when the API is stopped.
+- **Not verified yet:** Tamil wording on the new screens was written by the assistant and needs review by a native speaker. Load-more paging was only exercised with one page (8 works).
 
 ## 2. Domain requirements (from the PDFs and scenario file, via subagent summary; verify against originals before coding)
 
