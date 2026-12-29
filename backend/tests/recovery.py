@@ -8,7 +8,7 @@ def sync(src,ok):
     env=dict(os.environ,KW_SOURCE_URL=src)
     r=subprocess.run([sys.argv[1],"sync"],env=env,capture_output=True)
     assert (r.returncode==0)==ok,r.stderr[:200]
-raw=pathlib.Path("examples/works.csv").read_bytes()
+lines=pathlib.Path("examples/works.csv").read_bytes().decode().splitlines()
 class Source(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         # /fail is an outage (HTTP 503). /bad is a reachable feed with rejected data.
@@ -26,10 +26,15 @@ def feed(name):
 def batch(data):
     req=urllib.request.Request(base+'test/batch',data=json.dumps({'csv':data}).encode(),headers={'Content-Type':'application/json','Authorization':'Bearer '+tokens['data'],'Idempotency-Key':str(uuid.uuid4())})
     return json.load(urllib.request.urlopen(req))
-lines=raw.decode().splitlines()
 fresh=lines[0]+'\n'+lines[1].replace('KW-001','KW-RESTORE')+'\n'
+# The register already holds KW-001 at revision 4 (tests/journey.py verification block), with the same values as
+# the file. Serve that revision, because an older revision of the same work is rejected as a regression.
+raw=('\n'.join([lines[0],lines[1].replace(',1,AG1,',',4,AG1,')]+lines[2:])+'\n').encode()
+# Totals depend on earlier journey steps (KW-001 can be eligible after a fresh revision), so assert the change this test makes.
+before=get('dashboard')
 assert batch(fresh)['changed']==1
-assert get('dashboard')['unbilledPaise']==37500000
+VALUE=37500000
+assert get('dashboard')['unbilledPaise']==before['unbilledPaise']+VALUE
 with http.server.HTTPServer(('127.0.0.1',0),Source) as httpd:
     threading.Thread(target=httpd.serve_forever,daemon=True).start()
     src='http://127.0.0.1:'+str(httpd.server_port)
@@ -39,19 +44,19 @@ with http.server.HTTPServer(('127.0.0.1',0),Source) as httpd:
     assert get("works")["total"]==n
     sync(src+'/ok',True)
     assert get("works")["total"]==n
-    assert get('dashboard')['unbilledPaise']==37500000
+    assert get('dashboard')['unbilledPaise']==before['unbilledPaise']+VALUE
     sync(src+'/ok',True)
-    assert get("works")["total"]==n and get('dashboard')['eligibleUnbilled']==1
+    assert get("works")["total"]==n and get('dashboard')['eligibleUnbilled']==before['eligibleUnbilled']+1
     # Outage: the register is degraded, not conflicted. The last good snapshot gives provisional value,
     # reported apart from confirmed value, and the cursor does not move.
-    before=feed('register')
+    feed_before=feed('register')
     sync(src+'/fail',False)
     during=feed('register')
     assert during['state']=='degraded',during
-    assert during.get('cursor')==before.get('cursor') and during.get('completeThrough')==before.get('completeThrough')
+    assert during.get('cursor')==feed_before.get('cursor') and during.get('completeThrough')==feed_before.get('completeThrough')
     dash=get('dashboard')
     assert dash['eligibleUnbilled']==0 and dash['unbilledPaise']==0
-    assert dash['provisionalWorks']==1 and dash['provisionalUnbilledPaise']==37500000,dash
+    assert dash['provisionalWorks']==before['eligibleUnbilled']+1 and dash['provisionalUnbilledPaise']==before['unbilledPaise']+VALUE,dash
     print('PASS outage degrades the register with provisional value kept apart')
     # Freshness expiry: the watermark is now outside the limit. Current eligibility is suppressed.
     post('test/clock',{'days':7})

@@ -52,3 +52,22 @@ These rules apply to the register feed (`kw.csv.v1`). Database migration `005_fe
 - **Feed listing** (`/sources`). `state` is `degraded` or `conflict` first, then `stale` when the register's watermark is outside the limit, then the stored status. `cursor` is the hash of the last applied file. `degradedSince` and `lastErrorCode` show the current outage.
 
 Tested by `tests/recovery.py`: outage, provisional value kept apart, cursor unchanged, freshness expiry after a 7-day clock move, replay during expiry, restoration by a newer revision, and rejected data as conflict.
+
+## Local verification overlay
+
+Local measurement checks are kept apart from the register. Migration `006_verification.sql` adds an append-only table, `verifications`. Each row is one officer's check of one measurement. It records the scope fingerprint, unit, quantity, evidence ids and evidence digest, the register revision, the officer, the time and the reason.
+
+- **The register is never written by a local check.** Before this change a check copied its quantity into the register snapshot. That is no longer done. Only a source revision changes register values.
+- **Imports never touch verification history.** Rows are added by checks and are never changed or removed. A trigger refuses UPDATE, DELETE and TRUNCATE. `db/check.sql` tests this.
+- **A check is current when all of these still hold:** the latest decision for that measurement is `verified`; the scope fingerprint (code, block, scheme, agreement, unit, cap, basis) is unchanged; the unit is unchanged; the quantity equals the register's measured quantity; the evidence digest (ids, revisions and states) is unchanged.
+- **Unchanged fields keep checks.** A new revision that changes only other fields, such as the name, keeps the check.
+- **Changed quantity, scope, unit or evidence need a new check.** The work shows `verification_pending`. A decided measurement takes another check only when its verification no longer matches the register.
+- **No double counting.** Quantity always comes from the register's measured quantity. A local check adds no quantity. It only confirms the register's figure.
+- **Register flag.** The register's `checked` value counts only while the work has no local verification history. After that, the local record decides.
+- **Quarantine.** When the register says `checked` and an officer rejects the measurement, a conflict is opened. The work shows `disputed` and is suppressed until the conflict is resolved against the current source reference. Resolution does not change the rejected record.
+- **Concurrency.** Every write takes the global advisory lock and the measurement's version (`If-Match`). Of two concurrent checks on one measurement, one succeeds and the other returns 412.
+- **Independence.** The person who entered a measurement cannot check it. Two checks of the same measurement are not allowed unless the earlier one is stale.
+
+Tested by `tests/journey.py`, in the closing "Local verification overlay" block: an unchanged-scope revision keeps the check; a changed quantity requires reverification; a rejection against the register flag is quarantined and resolved; a current verification cannot be overwritten; and two concurrent checks produce one success. The append-only guard is tested by `db/check.sql`.
+
+Not covered: contradictions between two officers' checks of the same revision. The API does not allow a second check while the first is current, so that case cannot arise through the API. Authority rules for each step are fixed in code and still need department approval.

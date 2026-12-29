@@ -98,6 +98,39 @@ func (a *App) load(ctx context.Context) ([]byte, error) {
 	return os.ReadFile(a.SourceFile)
 }
 
+// scopeFingerprint is what a local verification is bound to. A revision that leaves these fields unchanged keeps the checks valid.
+func scopeFingerprint(x M) string {
+	return hash(bytesOf([]any{x["code"], x["block"], x["scheme"], x["agreement"], x["unit"], x["capQty"], x["basis"]}))
+}
+
+// evidenceDigest changes when a bound evidence record is revised or changes state.
+func (q *req) evidenceDigest(ids []string) string {
+	return hash(bytesOf(q.all(`select jsonb_build_object('id',id,'revision',revision,'state',state) from evidence where id = any($1::uuid[]) order by id`, ids)))
+}
+
+// verifiedNow reports whether the latest decision for a measurement (or for every measurement of the work when
+// measurement is empty) is 'verified' and still matches the register: scope, unit, quantity and evidence.
+func (q *req) verifiedNow(w string, x M, measured decimal.Decimal, measurement string) bool {
+	fp := scopeFingerprint(x)
+	for _, v := range q.all(`select distinct on (measurement_id) jsonb_build_object('decision',decision,'qty',verified_qty::text,'fp',scope_fingerprint,'unit',unit,'digest',evidence_digest,'ids',to_jsonb(evidence_ids)) from verifications where work_id=$1 and ($2='' or measurement_id::text=$2) order by measurement_id,seq desc`, w, measurement) {
+		if get(v, "decision") != "verified" || get(v, "fp") != fp || get(v, "unit") != get(x, "unit") || !d(get(v, "qty")).Equal(measured) {
+			continue
+		}
+		ids := []string{}
+		for _, id := range list(v["ids"]) {
+			ids = append(ids, fmt.Sprint(id))
+		}
+		if q.evidenceDigest(ids) == get(v, "digest") {
+			return true
+		}
+	}
+	return false
+}
+
+func (q *req) hasVerification(w string) bool {
+	return q.str("select exists(select from verifications where work_id=$1)::text", w) == "true"
+}
+
 // requireAuthoritative stops reservations, submissions and approvals while the register cannot be
 // revalidated (degraded, conflicted or missing). Cancel and reject remain available.
 func (q *req) requireAuthoritative() {
@@ -173,7 +206,11 @@ func (q *req) calculate(w string) M {
 		bill = "final"
 	}
 	measured := d(x["measuredQty"])
-	checked := x["checked"] == true
+	// The local verification overlay decides. The register flag counts only while the work has no local history.
+	checked := q.verifiedNow(w, x, measured, "")
+	if !checked && x["checked"] == true && !q.hasVerification(w) {
+		checked = true
+	}
 
 	qc := x["qc"]
 	if qc == "missing" && q.str("select count(*)::text from evidence where work_id=$1 and kind='qc' and state='accepted' and claim_id is null", w) != "0" {
@@ -234,7 +271,11 @@ func (q *req) calculate(w string) M {
 		add("measurement_pending", "No measured quantity", "Record measurement")
 	} else {
 		if !checked {
-			add("verification_pending", "Independent check required", "Verify measurement")
+			reason := "Independent check required"
+			if q.hasVerification(w) {
+				reason = "Local check required again: quantity, scope, unit or evidence changed, or the last check was rejected"
+			}
+			add("verification_pending", reason, "Verify measurement")
 		}
 		if qc == "missing" {
 			add("evidence_missing", "QC report required", "Obtain QC report")

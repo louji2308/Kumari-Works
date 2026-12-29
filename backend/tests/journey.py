@@ -192,6 +192,47 @@ assert call('dashboard')['delayedWorks']>0
 post('sources/'+source+'/sync','data',dict(kind='incremental'))
 post('session/logout','vp',dict(confirm=True));call('me','vp',expect=401)
 print('PASS imports, clock, jobs, revocation')
+# Local verification overlay. Source imports never touch verification history, and a changed quantity needs a new local check.
+hdr=csvdata.splitlines()[0]
+def kw1(**changes):
+    cells=csvdata.splitlines()[1].split(',')
+    names=hdr.split(',')
+    for k,v in changes.items():cells[names.index(k)]=v
+    return hdr+'\n'+','.join(cells)+'\n'
+def blockers():return [x['code'] for x in call(prefix+'eligibility')['items'][0]['blockers']]
+assert post('test/batch','data',dict(csv=kw1(name='Keeriparai pipeline rev2',revision='2')))['changed']==1
+assert 'verification_pending' not in blockers(),blockers()
+print('PASS a source revision that keeps scope and quantity keeps the local check')
+assert post('test/batch','data',dict(csv=kw1(name='Keeriparai pipeline rev2',revision='3',measuredQty='900')))['changed']==1
+assert 'verification_pending' in blockers(),blockers()
+print('PASS a changed quantity requires a new local check')
+item=call(prefix+'agreements')['items'][0]['items'][0]['itemId']
+entry2=dict(workId=w,itemId=item,bookRef='MB2',page='8',fromQty='0',toQty='900',unit='m',measuredAt=now(),**proof)
+m2=post('measurements','ae',entry2)
+post('measurements/'+m2['id']+'/check','aee',dict(accept=False,reason='field mismatch',**proof),1)
+assert 'disputed' in blockers(),blockers()
+issue=[c for c in call('conflicts','data')['items'] if c['workId']==w and c['kind']=='verification' and c['state']=='open'][0]
+post('conflicts/'+issue['id']+'/resolve','pd',dict(chosen=call(prefix+'eligibility')['items'][0]['references'][0],orderRef='VER1',reason='rechecked'),issue['version'])
+assert 'disputed' not in blockers(),blockers()
+m3=post('measurements','ae',dict(entry2,bookRef='MB3',page='9'))
+post('measurements/'+m3['id']+'/check','aee',dict(accept=True,reason='confirmed',**proof),1)
+assert 'verification_pending' not in blockers() and 'disputed' not in blockers(),blockers()
+print('PASS a quarantined rejection is held until resolved, then a fresh check restores eligibility')
+post('measurements/'+m3['id']+'/check','aee',dict(accept=False,reason='late change',**proof),2,expect=-409)
+print('PASS a current verification cannot be overwritten by a second check')
+m4=post('measurements','ae',dict(entry2,bookRef='MB4',page='10'))
+def race(_):
+    try:return post('measurements/'+m4['id']+'/check','aee',dict(accept=True,reason='parallel',**proof),1)
+    except AssertionError as e:
+        assert 'STALE' in str(e),e
+        return None
+with concurrent.futures.ThreadPoolExecutor(2) as pool:results=list(pool.map(race,range(2)))
+assert sum(r is not None for r in results)==1,results
+print('PASS concurrent checks of one measurement: one succeeds, the other is refused as stale')
+# Put the register back to the verified quantity. The 900 checks stay in history.
+assert post('test/batch','data',dict(csv=kw1(name='Keeriparai pipeline',revision='4')))['changed']==1
+assert 'verification_pending' not in blockers(),blockers()
+print('PASS local verification overlay')
 print('SUCCESS',len(seen),'unique operations,',len(negative),'expected failures')
 # Sign-in needs enrolled credentials, so tests/auth.py exercises it after this journey.
 seen.add(('POST','/auth/login'))
