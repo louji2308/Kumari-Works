@@ -137,6 +137,7 @@ button:disabled{opacity:.42;pointer-events:none}
 .brand{border-radius:24px;margin-left:4px;flex:1;flex-direction:column;align-items:flex-start;min-width:0;text-align:left;padding:4px 6px;letter-spacing:-.65px;font-size:18px}
 .brand strong{font-weight:600;max-width:100%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 .brand small{font-size:13px;letter-spacing:-.2px;display:flex;align-items:center;gap:4px;margin-top:1px;color:#735240}
+.brand.static{display:flex;cursor:default}
 #dock{position:absolute;z-index:3;bottom:24px;left:8%;right:8%;border-radius:40px;display:flex;justify-content:space-around;padding:6px;gap:2px;background:linear-gradient(170deg,#422a22f5,#231510f7);border:1px solid #38241f88;box-shadow:0 7px 17px #4626112b,inset 0 1px 1px #fff5da52;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
 #dock button{color:#f8e8da;flex-direction:column;font-size:12px;gap:3px;letter-spacing:-.12px;flex:1;height:54px;border-radius:35px}
 #dock button.on{background:#fff1df22;box-shadow:inset 0 1px 1px #ffead425;color:#ffdfbb}#dock button:hover{background:#fff1df1c}
@@ -1198,10 +1199,12 @@ function render(scroll=0){
  closeSheet()
  const rr=scoped(),id=view.id,tab=['register','detail','gaps','rules','live','liveWork'].includes(id)?'register':id==='simulate'?'visits':['forecast','money','brief','history'].includes(id)?'review':id
  const unseen=alerts(rr).some(a=>!data.seen.includes(a.key))
+ // Connected screens show no demo alerts or block choice, so no fixture data can be changed from them.
+ const connected=['live','liveWork'].includes(id)
  $('.display').classList.toggle('tamil',data.locale==='ta')
  $('#bar').innerHTML=(stack.length?ib('back','back','Back'):ib('user','profile','Profile','avatar'))+
- btn('scope',`<strong>${tr(headNames[id])}</strong><small>${scopeName()} ${icon('down',13)}</small>`,'brand','Choose block, '+scopeName())+
- ib('bell','alerts','Notifications',unseen?'unread':'')+ib('menu','menu','Menu')
+ (connected?`<div class="brand static"><strong>${tr(headNames[id])}</strong><small>${tr('Read only')}</small></div>`:btn('scope',`<strong>${tr(headNames[id])}</strong><small>${scopeName()} ${icon('down',13)}</small>`,'brand','Choose block, '+scopeName()))+
+ (connected?'':ib('bell','alerts','Notifications',unseen?'unread':''))+ib('menu','menu','Menu')
  $('#dock').innerHTML=[['home','home','Home'],['register','works','Works'],['visits','visits','Visits'],['review','review','Review']].map(([key,i,name])=>btn('root:'+key,icon(i,21)+tr(name),tab===key?'on':'',name)).join('')
  page.className=id
  const renderers={forecast,home,register,detail,gaps,visits,simulate,review,tasks,money,history,brief,sync,rules,handover,live:()=>liveHome(),liveWork:()=>liveWorkView()}
@@ -1425,7 +1428,7 @@ function click(a){
  case 'menu':return menu()
  case 'live':return live.state==='ok'?go('live',{},true):liveConnectSheet()
  case 'liveConnect':return liveConnectSheet()
- case 'liveRefresh':return liveRefresh()
+ case 'liveRefresh':return live.token?liveRefresh():liveConnectSheet()
  case 'liveMore':return liveMore()
  case 'liveWork':return liveOpenWork(arg)
  case 'liveDisconnect':return liveDisconnect()
@@ -1556,6 +1559,9 @@ const liveRupee=new Intl.NumberFormat('en-IN',{minimumFractionDigits:0,maximumFr
 const liveMoney=p=>p==null?'Unknown':'₹'+liveRupee.format(Number(p)/100)
 const livePercent=bps=>bps==null?'Unknown':(bps/100).toFixed(bps%100?2:0)+'%'
 const liveValue=x=>x==null||x===''?'Unknown':String(x)
+// Labels for the eligibility states the API returns. An unknown state is shown as its raw code.
+const liveStates={eligible_unbilled:'Eligible, not yet billed',eligible_provisional:'Provisional, not confirmed',uncertain:'Source check needed',disputed:'Disputed',unsupported:'Basis not supported',not_due:'Not due yet',measurement_pending:'Measurement pending',verification_pending:'Local check pending',evidence_missing:'Evidence missing',revision_required:'Revision needed',reserved:'Reserved in a draft',covered:'Already billed'}
+const liveStateLabel=s=>Object.hasOwn(liveStates,s)?liveStates[s]:liveValue(s)
 const liveWhen=t=>t?new Intl.DateTimeFormat('en-IN',{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',timeZone:'Asia/Kolkata'}).format(new Date(t)):'Unknown'
 Object.assign(headNames,{live:'Connected works',liveWork:'Work file'})
 Object.assign(dict,{
@@ -1570,16 +1576,22 @@ Object.assign(dict,{
 async function liveKw(){
  liveSDK??=await import('/integration/client.mjs')
  return liveSDK.kumari(live.origin,async()=>{
-  if(!live.token)throw Object.assign(Error('No test token in this session'),{status:401})
+  // The session ends at expiresAt. Check it before any request so an expired token is never sent.
+  if(!live.token||Date.parse(live.expiresAt)<=Date.now())throw Object.assign(Error('Your session has ended'),{status:401})
   return live.token
  })
 }
 function liveError(e){
  if(e instanceof TypeError)return {kind:'offline',text:`The API at ${live.origin} cannot be reached. Start the local API, check the address and that this origin is allowed. No demo totals are shown.`}
- if(e.status===401)return {kind:'expired',text:'The session has expired or the token was rejected. Connect again with a current test token.'}
+ if(e.status===401)return {kind:'expired',text:'Your session has ended. Sign in again to continue.'}
  if(e.status===403)return {kind:'forbidden',text:'This identity is not allowed to read this view.'}
  if(e.code==='REFRESH')return {kind:'refresh',text:'The assessment is being recalculated. Try again in a moment.'}
  return {kind:'error',text:(e.message||'The request failed.')+(e.requestId?` Request ID: ${e.requestId}`:'')}
+}
+// A rejected token ends the connected session in this page. The next action asks for sign-in again.
+function liveFailed(e){
+ if(e.status===401)live.token=''
+ return liveError(e)
 }
 function liveConnectSheet(){
  ask('Connect to the local API',
@@ -1618,13 +1630,15 @@ async function liveLoad(){
   const [me,dash,works]=await Promise.all([kw.request('me'),kw.request('dashboard'),kw.request('works?limit=25')])
   Object.assign(live,{me,dash,works:works.items,total:works.total,nextCursor:works.nextCursor??null,state:'ok',error:null,lastRefresh:new Date()})
  }catch(e){
-  Object.assign(live,{state:'error',error:liveError(e)})
+  Object.assign(live,{state:'error',error:liveFailed(e)})
  }
  return live.state==='ok'
 }
 async function liveRefresh(){
  live.state='loading';redraw()
  await liveLoad()
+ // On a work file, reload the work and its eligibility too, so the open record is not left stale.
+ if(live.state==='ok'&&view.id==='liveWork')await liveFetchWork(view.work)
  redraw(live.state==='ok'?'Refreshed from the API':'')
 }
 async function liveMore(){
@@ -1634,9 +1648,9 @@ async function liveMore(){
   const page=await kw.request('works?limit=25&cursor='+encodeURIComponent(live.nextCursor))
   const seen=new Set(live.works.map(w=>w.id))
   live.works=[...live.works,...page.items.filter(w=>!seen.has(w.id))]
-  live.total=page.total;live.nextCursor=page.nextCursor??null
+  live.total=page.total;live.nextCursor=page.nextCursor??null;live.error=null
  }catch(e){
-  live.error=liveError(e)
+  live.error=liveFailed(e)
  }
  redraw()
 }
@@ -1652,7 +1666,7 @@ async function liveFetchWork(id){
   const [work,elig]=await Promise.all([kw.request(path),kw.request(path+'/eligibility')])
   live.detail={id,state:'ok',work,decision:elig.items[0]??null}
  }catch(e){
-  live.detail={id,state:'error',error:liveError(e)}
+  live.detail={id,state:'error',error:liveFailed(e)}
  }
  if(view.id==='liveWork'&&view.work===id)redraw()
 }
@@ -1666,7 +1680,7 @@ async function liveDisconnect(){
  toast('Disconnected. Demo records only.')
 }
 function liveBanner(){
- return `<div class="callout">${icon('info',19)}<div><strong>${tr('Read only')} · ${esc(live.origin)}</strong><br><small>Refreshed ${esc(liveWhen(live.lastRefresh))}</small></div></div>`+
+ return `<div class="callout">${icon('info',19)}<div><strong>${tr('Read only')} · ${esc(live.origin)}</strong><br><small>Refreshed ${esc(liveWhen(live.lastRefresh))} · Session ends ${esc(liveWhen(live.expiresAt))}</small></div></div>`+
   `<div class="chips">${btn('liveRefresh',tr('Refresh'),'')}${btn('liveDisconnect',tr('Disconnect'),'')}</div>`
 }
 function liveMetric(label,value,note=''){
@@ -1706,15 +1720,19 @@ function liveWorkView(){
  if(!d||d.id!==view.work||d.state==='loading')return title(tr('Work file'))+message('Loading from the API…','info')
  if(d.state==='error')return title(tr('Work file'))+message(esc(d.error.text),'info')+`<div class="chips">${btn('liveWork:'+d.id,tr('Try again'),'on')}</div>`
  const w=d.work,dec=d.decision,line=(dec?.lines||[])[0]||null,ref=(dec?.references||[])[0]||null,fresh=w.freshness||{}
+ // A provisional value comes from the last good snapshot during a feed outage. It is never confirmed.
+ const provisional=Boolean(dec&&(dec.provisional===true||dec.state==='eligible_provisional'))
  const blockers=(dec?.blockers||[]).map(b=>message(`<strong>${esc(liveValue(b.code))}</strong><br>${esc(liveValue(b.reason))}<br><small>${esc(liveValue(b.action))}</small>`,'flag')).join('')
  return title(esc(liveValue(w.name)),`${esc(liveValue(w.code))} · ${esc(liveValue(w.scheme))} · ${esc(liveValue(w.basis))}`)+
   liveBanner()+
+  (live.error?message(esc(live.error.text),'info'):'')+
+  (provisional?message(tr('The source feed is unavailable. Provisional values come from the last good snapshot. Confirmed bills and approvals are blocked until the register is revalidated.'),'info'):'')+
   (fresh.state&&fresh.state!=='current'?message(`Source is ${esc(fresh.state)}. Figures may change after the next refresh.`,'info'):'')+
   panel(liveMetric('Physical progress',livePercent(w.physicalBps))+liveMetric('Estimate',liveMoney(w.estimatePaise))+liveMetric('Contract state',liveValue(w.contractState))+liveMetric('Stage',liveValue(w.primaryStage)))+
   `<h3>${tr('Eligibility')}</h3>`+
-  (dec?panel(`<strong>${esc(liveValue(dec.state))}</strong><p>${esc(liveValue(dec.nextAction))}</p>`+
+  (dec?panel(`<strong>${esc(liveStateLabel(dec.state))}</strong> <small>${esc(liveValue(dec.state))}</small><p>${esc(liveValue(dec.nextAction))}</p>`+
     (line?liveMetric('Verified quantity',liveValue(line.verifiedQty))+liveMetric('Billed quantity',liveValue(line.coveredQty))+liveMetric('Reserved in drafts',liveValue(line.reservedQty))+liveMetric('Free quantity',liveValue(line.freeQty))+liveMetric('Rate per unit',liveMoney(line.ratePaise)):'')+
-    liveMetric(tr('Potential gross'),liveMoney(dec.grossPaise),'Zero while any blocker remains'))
+    (provisional?liveMetric(tr('Provisional value'),liveMoney(dec.grossPaise),tr('Not confirmed')):liveMetric(tr('Potential gross'),liveMoney(dec.grossPaise),'Zero while any blocker remains')))
    :message('No current assessment is available for this work.','info'))+
   (blockers?`<h3>${tr('Blockers')}</h3>`+blockers:'')+
   (ref?panel(liveMetric('Source',liveValue(ref.source))+liveMetric('Revision',liveValue(ref.revision))+liveMetric('Effective',liveWhen(ref.effectiveAt))+liveMetric('Observed',liveWhen(ref.observedAt))+liveMetric('Record hash',String(ref.hash||'').slice(0,12)||'Unknown')):'')+
