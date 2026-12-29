@@ -1,0 +1,157 @@
+package service
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"github.com/jackc/pgx/v5"
+	"log"
+	"time"
+)
+
+func (q *req) job(kind string, ids []string) M {
+	state := "succeeded"
+	if kind == "sync" {
+		state = "queued"
+	}
+	id := q.str("insert into jobs(kind,owner_id,state,details,created_at) values($1,$2,$3,$4,$5) returning id::text", kind, q.user, state, M{"resourceIds": ids}, q.now)
+	return q.one(jobSQL+"where id=$1", id)
+}
+func (q *req) alert(task, to string, tier int, due time.Time, reason, policy string) {
+	q.exec("insert into alerts(task_id,policy_key,tier,recipient,state,details) values($1,$2,$3,$4,'delivered',$5) on conflict do nothing", task, policy, tier, to, M{"dueAt": due, "reason": reason})
+}
+func (q *req) alertCommand() any {
+	m := q.one(alertSQL+"where id=$1", q.id)
+	q.lock(m)
+	require(m["recipientAssignmentId"] == q.assignment, "Only the recipient may update this alert")
+	state := "acknowledged"
+	if action(q.path) == "resolve" {
+		state = "resolved"
+	}
+	require(m["status"] != "resolved", "Already resolved")
+	q.exec("update alerts set state=$2,details=details||$3::jsonb,version=version+1 where id=$1", q.id, state, q.body)
+	return q.one(alertSQL+"where id=$1", q.id)
+}
+func (q *req) tick() {
+	for _, x := range q.all("select jsonb_build_object('id',s.work_id) from source_snapshots s join decisions d on s.work_id=d.work_id and d.current where s.updated_at<$1::timestamptz-interval '48 hours' and d.result->>'state'<>'uncertain'", q.now) {
+		q.evaluate(get(x, "id"))
+	}
+	for _, t := range q.all(taskSQL+"where exited_at is null and due_at is not null and owner is not null", q.now) {
+		due, _ := time.Parse(time.RFC3339, get(t, "dueAt"))
+		start, _ := time.Parse(time.RFC3339, get(t, "enteredAt"))
+		for i, at := range []time.Time{start.Add(3 * due.Sub(start) / 4), due, due.AddDate(0, 0, 1), due.AddDate(0, 0, 3), due.AddDate(0, 0, 7)} {
+			if q.now.Before(at) {
+				continue
+			}
+			to := get(t, "ownerAssignmentId")
+			if i >= 2 {
+				to = q.owner([]string{"", "", "aee", "bdo", "pd"}[i])
+			}
+			q.alert(get(t, "id"), to, i+1, at, []string{"75% elapsed", "Due", "Supervisor review", "Block review", "District review"}[i], "local-v1")
+		}
+	}
+}
+func (a *App) atomic(ctx context.Context, fn func(*req)) (err error) {
+	tx, err := a.DB.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(context.Background())
+	defer func() {
+		if v := recover(); v != nil {
+			err = fmt.Errorf("transaction failed: %v", v)
+		}
+	}()
+	q := &req{App: a, ctx: ctx, tx: tx, user: "worker", request: uid()}
+	q.exec("select pg_advisory_xact_lock(353502)")
+	fn(q)
+	return tx.Commit(ctx)
+}
+func (a *App) Step(ctx context.Context, scheduled bool) error {
+	var pending bool
+	if err := a.DB.QueryRow(ctx, "select exists(select from jobs where kind='sync' and state='queued')").Scan(&pending); err != nil {
+		return err
+	}
+	var raw []byte
+	var fetchErr error
+	if pending || scheduled {
+		raw, fetchErr = a.load(ctx)
+	}
+	err := a.atomic(ctx, func(q *req) {
+		q.clock()
+		if pending || scheduled {
+			check(fetchErr)
+			q.apply(raw, "")
+			q.exec("update jobs set state='succeeded' where state='queued' and kind='sync'")
+		}
+		q.tick()
+	})
+	if err != nil {
+		if e := a.atomic(ctx, func(q *req) {
+			q.clock()
+			q.exec("update sources set status='conflict'")
+			for _, m := range q.all("select jsonb_build_object('id',id) from works") {
+				w := get(m, "id")
+				q.evaluate(w)
+			}
+
+			q.exec("update jobs set state='failed',details=details||'{\"errorCode\":\"SOURCE_REJECTED\"}'::jsonb where state='queued'")
+			q.tick()
+		}); e != nil {
+			log.Print("worker recovery failed")
+		}
+	}
+	return err
+}
+func (a *App) Init(ctx context.Context) (map[string]string, error) {
+	tokens := map[string]string{}
+	err := a.atomic(ctx, func(q *req) {
+		q.exec("insert into runtime(mode) values($1) on conflict do nothing", a.Mode)
+		q.clock()
+		q.exec("insert into sources(code,kind,config_ref,status) values('register','snapshot','env','missing') on conflict do nothing")
+		if q.str("select count(*)::text from officers") != "0" {
+			return
+		}
+		for k, grants := range map[string][]string{
+			"pd":     {"source_read", "receive", "act", "assign", "refer", "audit", "plan", "finance", "export", "notify", "publish", "admin_read", "policy_review", "delegate"},
+			"data":   {"source_read", "receive", "ingest", "upload", "admin_read", "test", "policy", "evaluate"},
+			"prep":   {"prepare", "act", "receive", "upload", "evidence"},
+			"ae":     {"measure", "evidence", "upload", "act", "receive"},
+			"aee":    {"inspect", "check", "plan", "act", "receive"},
+			"qc":     {"qc", "notify", "act", "receive"},
+			"review": {"scrutinise", "act", "receive"},
+			"bdo":    {"approve", "act", "receive", "refer"},
+			"acc":    {"reconcile", "finance", "act", "receive", "export"},
+			"os":     {"measure", "upload", "evidence", "receive", "act"},
+			"vp":     {"refer", "read"}, "col": {"audit", "refer", "read", "plan"}, "alternate": {"prepare", "act", "receive", "upload", "evidence"},
+		} {
+			role := k
+			if k == "alternate" {
+				role = "prep"
+			}
+			user := q.str("insert into officers(subject,display_name) values($1,$2) returning id::text", k, "Local "+k)
+			as := q.str("insert into assignments(officer_id,role_code,valid_during,order_ref,scope,acting) values($1,$2,tstzrange(now(),null),'LOCAL-ONLY','{}',$3) returning id::text", user, role, k == "alternate")
+			raw := make([]byte, 32)
+			_, e := rand.Read(raw)
+			check(e)
+			token := hex.EncodeToString(raw)
+			tokens[k] = token
+			q.exec("insert into identities values($1,$2,$3,now()+interval '7 days')", hash([]byte(token)), as, append(grants, "read", "self", "download", "evaluate"))
+		}
+	})
+	return tokens, err
+}
+func (a *App) Rotate(ctx context.Context, role string) (string, error) {
+	raw := make([]byte, 32)
+	if _, e := rand.Read(raw); e != nil {
+		return "", e
+	}
+	token := hex.EncodeToString(raw)
+	err := a.atomic(ctx, func(q *req) {
+		q.clock()
+		n := q.exec("update identities set token_hash=$1,expires_at=now()+interval '7 days' where assignment_id in (select a.id from assignments a join officers o on a.officer_id=o.id where o.subject=$2)", hash([]byte(token)), role)
+		require(n == 1, "Unknown identity")
+	})
+	return token, err
+}

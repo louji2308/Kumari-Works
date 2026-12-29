@@ -1,0 +1,9 @@
+code,name,block,scheme,basis,progressBps,triggerBps,estimatePaise,capQty,measuredQty,coveredQty,reservedQty,ratePaise,checked,qc,scopeApproved,registerComplete,revision,agreement,bookRef,unit,asOf
+KW-001,Keeriparai pipeline,Thovalai,PIPE,running,8000,3000,150000000,1000,800,500,0,125000,true,accepted,true,true,1,AG1,MB1,m,TEST_NOW
+KW-002,Village library,Munchirai,LIB,single,6000,10000,40000000,1,0,0,0,37200000,false,missing,true,true,1,AG2,MB2,unit,TEST_NOW
+KW-003,School road,Munchirai,ROAD,milestone,3500,3000,80000000,1000,350,0,0,80000,true,missing,true,true,1,AG3,MB3,m,TEST_NOW
+KW-004,Canal bund,Munchirai,ROAD,running,4000,3000,50000000,400,160,0,0,90000,false,accepted,true,true,1,AG4,MB4,m,TEST_NOW
+KW-005,Market approach,Munchirai,ROAD,running,6000,3000,80000000,600,360,0,0,80000,false,accepted,true,true,1,AG5,MB5,m,TEST_NOW
+KW-006,Community hall,Thuckalay,LIB,single,10000,10000,40000000,1,1,0,0,35000000,true,accepted,true,false,1,AG6,MB6,unit,TEST_NOW
+KW-007,Rainwater drain,Thovalai,PIPE,running,8000,3000,140000000,1000,900,300,0,125000,true,accepted,false,true,1,AG7,MB7,m,TEST_NOW
+KW-008,Panchayat repairs,Thuckalay,LIB,single,10000,10000,50000000,1,0,0,0,37500000,false,accepted,true,true,1,AG8,MB8,unit,TEST_NOW

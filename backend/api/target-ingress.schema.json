@@ -1,0 +1,438 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "profile": {
+      "const": "kw.measured.v1"
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "batchKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "previousCursor": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "nextCursor": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "completeThrough": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "completeFor": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "work",
+          "item",
+          "lot",
+          "allocation",
+          "credit"
+        ]
+      },
+      "minItems": 1,
+      "maxItems": 5
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "const": "work"
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "revision": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "effectiveAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "data": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "workKey": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "blockCode": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "scheme": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "estimatePaise": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "physicalBps": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "workKey",
+                  "blockCode",
+                  "scheme",
+                  "estimatePaise",
+                  "physicalBps",
+                  "title"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "key",
+              "revision",
+              "effectiveAt",
+              "data"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "const": "item"
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "revision": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "effectiveAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "data": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "workKey": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "agreementRef": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "ruleRef": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "itemKey": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "capQty": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]{0,11})(\\.[0-9]{1,6})?$"
+                  },
+                  "unit": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "ratePaise": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "workKey",
+                  "agreementRef",
+                  "ruleRef",
+                  "itemKey",
+                  "capQty",
+                  "unit",
+                  "ratePaise"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "key",
+              "revision",
+              "effectiveAt",
+              "data"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "const": "lot"
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "revision": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "effectiveAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "data": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "itemKey": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "lotKey": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "bookRef": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "acceptedQty": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]{0,11})(\\.[0-9]{1,6})?$"
+                  },
+                  "checked": {
+                    "type": "boolean"
+                  },
+                  "qc": {
+                    "type": "string",
+                    "enum": [
+                      "accepted",
+                      "missing",
+                      "rejected",
+                      "not_required"
+                    ]
+                  }
+                },
+                "required": [
+                  "itemKey",
+                  "lotKey",
+                  "bookRef",
+                  "acceptedQty",
+                  "checked",
+                  "qc"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "key",
+              "revision",
+              "effectiveAt",
+              "data"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "const": "allocation"
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "revision": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "effectiveAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "data": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "lotKey": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "billRef": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "qty": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]{0,11})(\\.[0-9]{1,6})?$"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "held",
+                      "converted",
+                      "released",
+                      "frozen"
+                    ]
+                  }
+                },
+                "required": [
+                  "lotKey",
+                  "billRef",
+                  "qty",
+                  "state"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "key",
+              "revision",
+              "effectiveAt",
+              "data"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "const": "credit"
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "revision": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "effectiveAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "data": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "billRef": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "transactionRef": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "payeeRef": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "credit",
+                      "failed",
+                      "reversal",
+                      "instruction",
+                      "tax"
+                    ]
+                  },
+                  "originalRef": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "amountPaise": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "billRef",
+                  "transactionRef",
+                  "payeeRef",
+                  "kind",
+                  "amountPaise"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "key",
+              "revision",
+              "effectiveAt",
+              "data"
+            ]
+          }
+        ]
+      },
+      "minItems": 1,
+      "maxItems": 10000
+    }
+  },
+  "required": [
+    "profile",
+    "source",
+    "batchKey",
+    "nextCursor",
+    "completeThrough",
+    "completeFor",
+    "records"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

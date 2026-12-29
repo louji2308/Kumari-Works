@@ -1,0 +1,90 @@
+import yaml,json,csv
+a=yaml.safe_load(open('api/target.yaml',encoding='utf-8'))
+a['info']={'title':'Kumari Works | Local reference API','version':'0.2.0','description':'Synthetic test and read-only pilot profiles. Permission and mode applied per operation. No government endpoints. See docs/handbook.md for constraints. Use bearer + Idempotency-Key on writes.'}
+a['security']=[{'token':[]}];a['components']['securitySchemes']={'token':{'type':'http','scheme':'bearer'}}
+s=a['components']['schemas'];s['Viewer']['required'].remove('csrfToken')
+del s['Viewer']['properties']['csrfToken']
+s['RuleInput']['properties']['sourceArtifactId']['description']='Local source reference'
+s['Task']['properties']['note']={'type':'string'}
+s['Alert']['properties']['recipientAssignmentId']['description']='Recipient at issue'
+s['Evidence']['properties']['capture']={'type':'object','properties':{'latitude':{'type':'number','minimum':-90,'maximum':90},'longitude':{'type':'number','minimum':-180,'maximum':180},'accuracyM':{'type':'number','minimum':0},'capturedAt':{'type':'string','format':'date-time'}},'additionalProperties':False,'required':['latitude','longitude','accuracyM','capturedAt']}
+s['postEvidenceBody']['properties']['capture']=s['Evidence']['properties']['capture']
+s['Upload']['properties']['mime']['enum'].remove('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+s['postImportsBody']['properties']['format']['enum'].remove('xlsx')
+s['Artifact']['properties']['receivedBytes']={'type':'integer'}
+s['Upload']['properties']['bytes'].update(minimum=1,maximum=8388608)
+s['Ticket']['properties']['url']={'type':'string'}
+s['Feed']['properties']['lagSeconds']['description']='Seconds since source completeness watermark'
+s['postExportsBody']['properties']['format']['enum']=['csv']
+s['postExportsBody']['properties']['kind']['enum']=['works','payments','audit']
+s['postTestEventsBody']={'type':'object','properties':{'claimId':{'type':'string','format':'uuid'},'kind':{'enum':['credit','reversal','failed','instruction','tax']},'reference':{'type':'string','minLength':1,'maxLength':100},'originalId':{'type':'string','format':'uuid'},'amountPaise':{'type':'integer','minimum':1,'maximum':9007199254740991}},'required':['claimId','kind','reference','amountPaise'],'additionalProperties':False}
+s['postTestClockBody']['properties']['days']['enum']=[1,3,7]
+s['Batch']={'type':'object','properties':{'csv':{'type':'string','maxLength':2000000,'minLength':1}},'required':['csv'],'additionalProperties':False}
+s['Device']={'type':'object','properties':{'installation':{'type':'string','format':'uuid'},'pushToken':{'type':'string','maxLength':4096}},'required':['installation'],'additionalProperties':False}
+s['Sync']={'type':'object','properties':{'cursor':{'type':'integer'},'changes':{'type':'array','items':{'type':'object'}},'hasMore':{'type':'boolean'}},'required':['cursor','changes','hasMore']}
+s['Binary']={'type':'string','format':'binary'}
+s['Result']={'type':'object'}
+s['Chunk']={'type':'object','properties':{'offset':{'type':'integer','minimum':0},'data':{'type':'string','maxLength':1500000}},'required':['offset','data'],'additionalProperties':False}
+s['CommandPage']={'type':'object','properties':{'permissions':{'type':'array','items':{'type':'string'}}}}
+paths=a['paths']
+def extra(m,path,pr,req,out,title,mode='all'):
+ params=[{'in':'path','name':p[1:-1],'schema':{'type':'string','format':'uuid'},'required':True} for p in path.split('/') if p.startswith('{')]
+ if m!='get':params.append({'in':'header','name':'Idempotency-Key','required':True,'schema':{'type':'string','format':'uuid'}})
+ if path=='/mobile/changes':params.append({'in':'query','name':'since','schema':{'type':'integer','minimum':0}})
+ x={'operationId':m+''.join(w.title() for w in path.replace('{','').replace('}','').split('/')),'parameters':params,'summary':title,'x-permission':pr,'x-mode':mode,'responses':{'200':{'description':'Success','content':{('application/json' if out!='Binary' else 'application/octet-stream'):{'schema':{'$ref':'#/components/schemas/'+out}}}},'default':{'$ref':'#/components/responses/Error'}}}
+ if req:x['requestBody']={'required':True,'content':{'application/json':{'schema':{'$ref':'#/components/schemas/'+req}}}}
+ paths.setdefault(path,{})[m]=x
+extra('post','/mobile/devices','read','Device','Result','Register or rotate device token')
+extra('post','/mobile/devices/{deviceId}/revoke','read','Action','Result','Remove registration')
+extra('get','/mobile/changes','read','','Sync','Fetch ordered work invalidations for local cache')
+extra('post','/artifacts/{artifactId}/chunks','upload','Chunk','Artifact','Append at exact offset, verify at completion')
+extra('get','/artifacts/{artifactId}/content','download','','Binary','Read authorised content')
+extra('post','/test/batch','test','Batch','Result','Apply a synthetic CSV snapshot','test')
+rows=[];defs={};routes=[]
+paths['/imports']['post']['summary']='Stage the kw.csv.v1 profile'
+paths['/exports']['post']['summary']='Create a district CSV'
+paths['/artifacts/{artifactId}/download']['post']['summary']='Return an authenticated content path'
+paths['/me']['get']['summary']='Resolve the bearer identity and permissions'
+paths['/session/logout']['post']['summary']='Revoke this local token'
+paths['/payments/{settlementId}/matches']['post']['summary']='Allocate a test event with evidence'
+paths['/eligibility/preview']['post']['summary']='Evaluate the current imported inputs'
+
+for path in ('/imports/{importId}', '/imports/{importId}/issues','/conflicts','/conflicts/{conflictId}','/sources'):
+ paths[path]['get']['x-permission']='source_read'
+for path,summary in {
+    '/claims/{claimId}/revise':'Correct a returned claim with the same scope and payee',
+    '/tasks/{taskId}/inspect':'Record test inspection and decision',
+    '/tasks/{taskId}/transfer':'Transfer a task to an active same-role identity',
+    '/assignments/{id}/revoke':'Revoke an unused acting assignment',
+    '/assignments':'Record a test acting order for an existing role',
+    '/calendars':'Create a test working calendar',
+    '/visits/{planId}/publish':'Recheck and record a feasible plan in test mode',
+    '/interventions/preview':'Compare current and hypothetical blocker resolution',
+    '/evidence':'Bind a format-checked artifact to a work',
+}.items(): paths[path]['post']['summary']=summary
+for path,summary in {
+    '/imports/{importId}/issues':'List stored issues for a staged batch',
+    '/artifacts/{artifactId}':'Read local upload state and byte count',
+    '/works/{workId}':'Read one work and its active task IDs',
+    '/audit':'Read event summaries filtered by work, claim, officer and time',
+}.items():paths[path]['get']['summary']=summary
+
+for path,methods in list(paths.items()):
+ if path in ['/test/reset','/tasks/{taskId}/clearance','/works/{workId}/closure']:del paths[path];continue
+ for m,x in list(methods.items()):
+  if path.startswith(('/rules','/calendars','/assignments','/conflicts')) and m=='post':x['x-mode']='operational'
+  x['parameters']=[v for v in x['parameters'] if v['name']!='X-CSRF-Token']
+  code=list(x['responses'])[0]
+  def media(obj):return next(iter(obj['content'].values()))['schema']
+  inp=media(x['requestBody']) if 'requestBody' in x else None
+  out=media(x['responses'][code])
+  if inp:defs[x['operationId']]=inp
+  defs['result'+x['operationId']]=out
+  rows.append([m.upper(),path,x['summary'],x['x-mode'],x['x-permission'],code,any(v['name']=='If-Match' for v in x['parameters']),x['operationId']])
+  routes.append(dict(Method=m.upper(),Path=path,Name=x['operationId'],Mode=x['x-mode'],Perm=x['x-permission'],Status=int(code),Lock=any(v['name']=='If-Match' for v in x['parameters']),Input=bool(inp)))
+json.dump(dict(routes=routes,schemas={'components':{'schemas':s},'operations':defs}),open('internal/service/routes.json','w'),sort_keys=True)
+class D(yaml.SafeDumper):
+ def ignore_aliases(self,x):return True
+yaml.dump(a,open('api/openapi.yaml','w',encoding='utf-8',newline='\n'),Dumper=D,allow_unicode=True,sort_keys=False)
+w=csv.writer(open('api/runtime.csv','w',encoding='utf-8',newline=''),lineterminator='\n');w.writerow(['method','path','purpose','mode','permission','status','if_match','operation_id']);w.writerows(rows)
+print(len(routes))

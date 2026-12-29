@@ -1,0 +1,11 @@
+*
+!go.sum
+!go.mod
+!internal/
+!internal/**
+!db/
+!db/**
+!cmd/
+!cmd/**
+!examples/
+!examples/works.csv

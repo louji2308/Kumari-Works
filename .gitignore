@@ -1,0 +1,35 @@
+# Local secrets and developer-only state
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+tokens*.json
+service-account*.json
+google-services.json
+local.properties
+.local/
+private-data/
+*.log
+*.dump
+*.sqlite*
+*.db
+*.db-*
+# Tools and builds
+.DS_Store
+Thumbs.db
+__pycache__/
+*.py[cod]
+.venv/
+node_modules/
+dist/
+coverage/
+*.exe
+*.apk
+*.aab
+.gradle/
+.idea/

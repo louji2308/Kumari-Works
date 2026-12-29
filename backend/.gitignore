@@ -1,0 +1,8 @@
+.env
+*.log
+.local/
+tokens*.json
+__pycache__/
+kw
+!cmd/kw/
+kw.exe

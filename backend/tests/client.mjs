@@ -1,0 +1,14 @@
+import {kumari} from '../integration/client.mjs';
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+import {randomUUID,createHash} from 'node:crypto';
+const keys=JSON.parse(readFileSync(process.env.KW_KEYS,'utf8'));
+const c=kumari(process.env.KW_URL,()=>keys.ae);
+const first=(await c.request('works')).items[0];
+const data=Buffer.from('%PDF-1.4\n'+'test'.repeat(85000));
+const a=await c.request('artifacts',{body:{kind:'evidence',fileName:'test.pdf',bytes:data.length,mime:'application/pdf',sha256:createHash('sha256').update(data).digest('hex'),workId:first.id},key:randomUUID()});
+const state=await c.upload(a.id,new Blob([data]),()=>randomUUID());
+assert.equal(state.receivedBytes,data.length);
+assert.ok(await c.changes(0,async()=>{})>0);
+await assert.rejects(()=>c.request('https://example.org/'),/Untrusted/);
+console.log('PASS JS adapter, chunk uploads, cache cursor, URL guard');

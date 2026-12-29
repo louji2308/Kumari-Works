@@ -1,0 +1,19 @@
+{
+  "files.exclude": {
+    "**/__pycache__": true
+  },
+  "search.exclude": {
+    "backend/internal/service/routes.json": true,
+    "backend/examples/http.json": true,
+    "backend/docs/Kumari-Works-API-Desk.html": true
+  },
+  "files.associations": {
+    "AGENTS.md": "markdown"
+  },
+  "[html]": {
+    "editor.formatOnSave": false
+  },
+  "editor.rulers": [
+    100
+  ]
+}

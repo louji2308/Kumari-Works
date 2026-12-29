@@ -1,0 +1,44 @@
+name: kumari-local
+x-common: &common
+  build: .
+  image: kumari-local:dev
+  environment:
+    DATABASE_URL: "postgres://kw:${KW_DB_PASSWORD:?run python scripts/setup.py}@db:5432/kw?sslmode=disable"
+    KW_MODE: test
+    KW_SOURCE_FILE: examples/works.csv
+    KW_LISTEN: "0.0.0.0:8080"
+    KW_ORIGIN: "${KW_ORIGIN:-http://localhost:5173}"
+  read_only: true
+  cap_drop: [ALL]
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: kw
+      POSTGRES_PASSWORD: ${KW_DB_PASSWORD}
+      POSTGRES_DB: kw
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U kw -d kw"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - kw-data:/var/lib/postgresql/data
+  initialize:
+    <<: *common
+    entrypoint: ["/bin/sh","-ec"]
+    command: ["kw init >/dev/null && kw sync"]
+    depends_on:
+      db: {condition: service_healthy}
+  api:
+    <<: *common
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on:
+      initialize: {condition: service_completed_successfully}
+  worker:
+    <<: *common
+    command: ["worker"]
+    depends_on:
+      initialize: {condition: service_completed_successfully}
+volumes:
+  kw-data:
