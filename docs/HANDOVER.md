@@ -274,15 +274,15 @@ Not verified: mobile widths (375 and 390 CSS px) for the new provisional metric 
 9. Dead-code review of this work. Removed the unused `tempfile` import in `tests/recovery.py`.
 10. This handover file.
 
-Defect status (from the plan): defect 4 (one bad row blocks the batch, no row named) is open. Defect 5 (feed failure marks the register conflicted) is fixed. Defect 6 (local check overwrote the authoritative snapshot) is fixed.
+Defect status (from the plan): defect 4 (one bad row blocks the batch, no row named) is fixed: the rejected batch names the failing CSV line and stores nothing. Defect 5 (feed failure marks the register conflicted) is fixed. Defect 6 (local check overwrote the authoritative snapshot) is fixed.
 
 ## 9. Remaining work, in suggested order
 
 Each item lists the steps and where to look. Record progress in `docs/INTEGRATION-PLAN.md` as you go, and commit each task separately on `development`.
 
-1. **Rename `frontend/Index.html` to `frontend/index.html` on disk** if the disk name differs from git. Check with `git ls-files frontend` and `ls frontend`. Then `git mv` only if needed, and commit.
+1. **Done:** the file is already `frontend/index.html` on disk and in git. **Original note:** rename `frontend/Index.html` to `frontend/index.html` on disk if the disk name differs from git. Check with `git ls-files frontend` and `ls frontend`. Then `git mv` only if needed, and commit.
 
-2. **Defect 4: batch rejection names no row.** `apply()` in `source.go` rejects the whole batch on the first failing row without naming it. Change the error path to return the row number and code (without row payload) so the operator can fix it. Add a test in `journey.py` or `recovery.py` that submits a batch with one bad row and checks the reported row. Keep the batch atomic.
+2. **Done (uncommitted).** **Defect 4: batch rejection names no row.** `apply()` in `source.go` rejects the whole batch on the first failing row without naming it. Change the error path to return the row number and code (without row payload) so the operator can fix it. Add a test in `journey.py` or `recovery.py` that submits a batch with one bad row and checks the reported row. Keep the batch atomic.
 
 3. **Sign-in hardening (optional follow-ups):** rate limit per source address; password change endpoint; a lock expiry test that does not wait 15 minutes (add a test-only clock or read `locked_until` through the test database); make the locked-account response uniform if the department prefers not to reveal account existence. Each needs a contract change and a migration if schema changes.
 
