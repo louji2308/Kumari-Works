@@ -1,18 +1,15 @@
 package service
 
 import (
-	"bytes"
 	"context"
-	"encoding/csv"
 	"fmt"
-	"github.com/shopspring/decimal"
 	"io"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
+
+	"github.com/shopspring/decimal"
 )
 
 const cols = "code,name,block,scheme,basis,progressBps,triggerBps,estimatePaise,capQty,measuredQty,coveredQty,reservedQty,ratePaise,checked,qc,scopeApproved,registerComplete,revision,agreement,bookRef,unit,asOf"
@@ -27,52 +24,23 @@ func gross(amount decimal.Decimal, rate int) int {
 	input(x.Equal(x.Truncate(0)) && x.LessThanOrEqual(decimal.NewFromInt(9007199254740991)), "Amount needs review for precision or range")
 	return int(x.IntPart())
 }
-func parseCSV(raw []byte) []M {
-	input(utf8.Valid(raw), "Use UTF-8 CSV")
-	raw = bytes.TrimPrefix(raw, []byte{0xef, 0xbb, 0xbf})
-	r := csv.NewReader(bytes.NewReader(raw))
-	r.TrimLeadingSpace = true
-	rows, e := r.ReadAll()
-	input(e == nil && len(rows) > 1 && len(rows) <= 1001, "Provide 1 to 1000 valid CSV rows")
-	input(strings.Join(rows[0], ",") == cols, "Use the exact columns in examples/works.csv")
-	a := []M{}
+func parseRegister(raw []byte) []M {
+	table := readRows(raw, formatOf(raw))
+	records := make([]M, 0, len(table))
 	seen := map[string]bool{}
-	for i, row := range rows[1:] {
-		x := M{}
-		for j, v := range row {
-			v = strings.TrimSpace(v)
-			input(v != "" && len(v) <= 250, "Blank or long cell in row "+strconv.Itoa(i+2))
-			x[rows[0][j]] = v
-		}
+	for _, row := range table {
+		x := canonical(row)
 		code := get(x, "code")
-		input(!seen[code], "Duplicate work "+code)
+		input(!seen[code], "Duplicate work code")
 		seen[code] = true
-		for _, k := range []string{"progressBps", "triggerBps", "estimatePaise", "ratePaise", "revision"} {
-			n := num(x[k])
-			input(n >= 0 && n <= 9007199254740991, "Integer out of range")
-			x[k] = n
-		}
-		for _, k := range []string{"checked", "scopeApproved", "registerComplete"} {
-			input(x[k] == "true" || x[k] == "false", "Use true or false for "+k)
-			x[k] = x[k] == "true"
-		}
-		input(has([]string{"running", "single", "monthly", "service", "retention", "advance", "milestone"}, get(x, "basis")), "Unknown basis")
-		input(has([]string{"accepted", "missing", "rejected", "not_required"}, get(x, "qc")), "Unknown QC state")
-		input(num(x["triggerBps"]) <= 10000 && num(x["progressBps"]) <= 10000 && num(x["ratePaise"]) > 0 && num(x["revision"]) > 0, "Invalid progress, rate or revision")
-		cap := d(x["capQty"])
-		measured := d(x["measuredQty"])
-		used := d(x["coveredQty"]).Add(d(x["reservedQty"]))
-		input(cap.IsPositive() && used.LessThanOrEqual(measured), "Prior scope exceeds measured quantity")
-		gross(measured, num(x["ratePaise"]))
-		if x["asOf"] != "TEST_NOW" {
-			_, e := time.Parse(time.RFC3339, get(x, "asOf"))
-			input(e == nil, "Invalid asOf")
-		}
-		a = append(a, x)
+		records = append(records, x)
 	}
-	return a
+	return records
 }
 func (a *App) load(ctx context.Context) ([]byte, error) {
+	if strings.HasPrefix(a.Source, "postgres://") || strings.HasPrefix(a.Source, "postgresql://") {
+		return a.databaseSnapshot(ctx)
+	}
 	if a.Source != "" {
 		if !strings.HasPrefix(a.Source, "https://") && !(a.Mode == "test" && strings.HasPrefix(a.Source, "http://127.0.0.1:")) {
 			return nil, fmt.Errorf("source requires https")
@@ -95,7 +63,12 @@ func (a *App) load(ctx context.Context) ([]byte, error) {
 		}
 		return io.ReadAll(io.LimitReader(res.Body, 8388609))
 	}
-	return os.ReadFile(a.SourceFile)
+	file, err := os.Open(a.SourceFile)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return io.ReadAll(io.LimitReader(file, 8388609))
 }
 
 // scopeFingerprint is what a local verification is bound to. A revision that leaves these fields unchanged keeps the checks valid.
@@ -138,10 +111,16 @@ func (q *req) requireAuthoritative() {
 }
 func (q *req) sourceID() string { return q.str("select id::text from sources where code='register'") }
 func (q *req) apply(raw []byte, artifact string) M {
-	input(len(raw) <= 8<<20, "Source too large")
-	data := parseCSV(raw)
+	data := parseRegister(raw)
 	source := q.sourceID()
-	batch := q.str("insert into batches(source_id,artifact_id,checksum,state) values($1,nullif($2,'')::uuid,$3,'committed') on conflict(source_id,checksum) do update set state='committed' returning id::text", source, artifact, hash(raw))
+	var original []byte
+	if artifact == "" {
+		original = raw
+	}
+	batch := q.str(`insert into batches(source_id,artifact_id,checksum,state,raw_snapshot) values($1,nullif($2,'')::uuid,$3,'committed',$4)
+ on conflict(source_id,checksum) do update set state='committed'
+ where batches.state='committed' or (batches.state='preview' and batches.artifact_id=excluded.artifact_id)
+ returning id::text`, source, artifact, hash(raw), original)
 	// Any state other than current, including degraded and conflict, is re-evaluated once a valid snapshot is applied.
 	recovering := q.str("select status from sources where code='register'") != "current"
 	q.exec("update sources set status='current',last_error_code=null,degraded_since=null where code='register'")
@@ -149,24 +128,19 @@ func (q *req) apply(raw []byte, artifact string) M {
 	for _, x := range data {
 		code := get(x, "code")
 		basis := get(x, "basis")
-		at := q.now
-		if x["asOf"] == "TEST_NOW" {
-			input(q.Mode == "test", "TEST_NOW is for isolated tests only")
-		} else {
-			at, _ = time.Parse(time.RFC3339, get(x, "asOf"))
-			input(!at.After(q.now.Add(5*time.Minute)), "Future watermark")
-		}
-		old := q.all("select r.payload from works w join source_records r on w.source_record=r.id where w.code=$1", code)
-		if len(old) > 0 {
-			prev := old[0]
+		prev := q.priorRecord(code)
+		if prev != nil {
 			if hash(bytesOf(prev)) == hash(bytesOf(x)) {
 				continue
 			}
-			require(num(prev["revision"]) < num(x["revision"]), "A source changed without a newer revision: "+code)
-			for _, k := range []string{"agreement", "ratePaise", "unit", "basis", "block", "scheme", "triggerBps", "capQty"} {
-				require(get(prev, k) == get(x, k), "Contract or scope change requires independent review")
+			// A periodic replay of an already accepted upstream file cannot undo
+			// a newer, independently reviewed correction to the same work.
+			if q.user == "worker" && num(prev["revision"]) > num(x["revision"]) &&
+				q.str("select exists(select from source_records where batch_id=$1 and external_key=$2 and digest=$3)::text", batch, code, hash(bytesOf(x))) == "true" {
+				continue
 			}
 		}
+		at := q.checkRevision(x, prev)
 		changed++
 		rec := q.str("insert into source_records(source_id,batch_id,kind,external_key,revision,effective_at,digest,payload) values($1,$2,'snapshot',$3,$4,$5,$6,$7) returning id::text", source, batch, code, get(x, "revision"), at, hash(bytesOf(x)), x)
 		block := q.str("insert into blocks(code,labels) values($1,$2) on conflict(code) do update set labels=excluded.labels returning id::text", x["block"], M{"en": x["block"]})
@@ -176,7 +150,7 @@ func (q *req) apply(raw []byte, artifact string) M {
 		}
 		w := q.str("insert into works(code,block_id,scheme,labels,estimate,progress_bps,physical_state,contract_state,source_record) values($1,$2,$3,$4,$5,$6,$7,'open',$8) on conflict(code) do update set labels=excluded.labels,progress_bps=excluded.progress_bps,physical_state=excluded.physical_state,estimate=excluded.estimate,source_record=excluded.source_record,version=works.version+1 returning id::text", code, block, x["scheme"], M{"en": x["name"]}, num(x["estimatePaise"]), num(x["progressBps"]), state, rec)
 		q.exec("insert into source_snapshots values($1,$2,$3,$4) on conflict(work_id) do update set row_data=excluded.row_data,updated_at=excluded.updated_at", w, x, source, at)
-		if len(old) == 0 {
+		if prev == nil {
 			ag := q.str("insert into agreements(reference,version,valid_during,basis,terms) values($1,1,daterange(current_date,null),$2,$3) returning id::text", code+"/"+get(x, "agreement"), basis, x)
 			item := q.str("insert into items(work_id,agreement_id,item_key,unit,approved_qty,rate) values($1,$2,'01',$3,$4::text::numeric,$5) returning id::text", w, ag, x["unit"], x["capQty"], num(x["ratePaise"]))
 			q.exec("insert into lots(item_id,scope_key,capacity) values($1,$2,$3::text::numeric)", item, w, x["capQty"])
@@ -196,6 +170,10 @@ func (q *req) snapshot(w string) M {
 	return q.one(`select jsonb_build_object('row',s.row_data,'asOf',s.updated_at,'item',i.id,'lot',l.id,'used',l.used::text,'localCovered',coalesce((select sum(amount) from allocations where lot_id=l.id and state='converted'),0)::text,'agreementId',i.agreement_id,'source',jsonb_build_object('source','register','externalKey',w.code,'revision',r.revision,'effectiveAt',r.effective_at,'observedAt',r.observed_at,'hash',r.digest)) from works w join source_snapshots s on s.work_id=w.id join items i on i.work_id=w.id join lots l on l.item_id=i.id join source_records r on r.id=w.source_record where w.id=$1`, w)
 }
 func (q *req) calculate(w string) M {
+	return q.calculateProgress(w, nil)
+}
+
+func (q *req) calculateProgress(w string, progress M) M {
 	sn := q.snapshot(w)
 	x := sn["row"].(M)
 	ref := sn["source"]
@@ -215,6 +193,12 @@ func (q *req) calculate(w string) M {
 	qc := x["qc"]
 	if qc == "missing" && q.str("select count(*)::text from evidence where work_id=$1 and kind='qc' and state='accepted' and claim_id is null", w) != "0" {
 		qc = "accepted"
+	}
+	if progress != nil {
+		progress["measured"] = measured.IsPositive()
+		progress["verified"] = measured.IsPositive() && checked
+		progress["quality"] = qc == "accepted" || qc == "not_required"
+		progress["physical"] = num(x["progressBps"]) == 10000
 	}
 	prior := d(x["coveredQty"]).Add(d(sn["localCovered"]))
 	reserved := d(x["reservedQty"]).Add(d(sn["used"])).Sub(d(sn["localCovered"]))
@@ -341,19 +325,15 @@ func (q *req) sourceCommand() any {
 		return q.job("sync", nil)
 	}
 	if q.path == "/imports" {
-		b := q.body
-		input(b["sourceId"] == q.sourceID() && b["mappingVersion"] == "kw.csv.v1" && b["format"] == "csv", "Expected kw.csv.v1 and csv")
-		buf := q.content(get(b, "artifactId"))
-		rows := parseCSV(buf)
-		id := q.str("insert into batches(source_id,artifact_id,checksum,state,summary) values($1,$2,$3,'preview',$4) on conflict(source_id,checksum) do update set checksum=excluded.checksum returning id::text", b["sourceId"], b["artifactId"], hash(buf), M{"rows": len(rows), "creator": q.user})
-		return q.job("preview", []string{id})
+		return q.stageImport()
 	}
-	m := q.one("select jsonb_build_object('version',version,'checksum',checksum,'artifact',artifact_id,'state',state,'creator',summary->>'creator') from batches where id=$1", q.id)
+	m := q.one("select jsonb_build_object('version',version,'checksum',checksum,'artifact',artifact_id,'state',state,'creator',summary->>'creator') from batches where id=$1 and kw.is_district()", q.id)
 	q.lock(m)
 	require(m["state"] == "preview" && q.body["checksum"] == m["checksum"] && m["creator"] != q.user, "Different publisher and matching checksum required")
 	id := get(m, "artifact")
 	var buf []byte
 	check(q.scan("select content from artifacts where id=$1 and state='clean'", id).Scan(&buf))
+	require(hash(buf) == m["checksum"], "Artifact checksum has changed")
 	q.apply(buf, id)
 	q.exec("update batches set version=version+1 where id=$1", q.id)
 	return q.job("publish", []string{q.id})
