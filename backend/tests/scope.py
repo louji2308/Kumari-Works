@@ -4,6 +4,7 @@ Identities: pd has district reach (all 8 works). ae-pipe is an engineer limited 
 In examples/works.csv the PIPE works are KW-001 and KW-007. Every other work must be hidden from ae-pipe,
 and a hidden record must answer 404, the same as a missing one.
 """
+from datetime import datetime, timedelta
 import os, json, urllib.request, urllib.error, uuid, pathlib
 
 root = pathlib.Path(__file__).resolve().parents[1]
@@ -82,6 +83,23 @@ expect(status == 404, f'ae-pipe cannot list measurements of hidden work (got {st
 
 status, _ = call('payments', 'ae-pipe')
 expect(status == 403, 'ae-pipe without finance permission is still refused')
+
+status, engineer = call('me', 'ae-pipe')
+assert status == 200
+start = datetime.fromisoformat(page["asOf"].replace("Z", "+00:00")) + timedelta(hours=1)
+status, _ = call('tasks/follow-ups', 'pd', 'POST', dict(workId=hidden, assignmentId=engineer['assignmentIds'][0],
+                                                        dueAt=start.isoformat(), note='Check hidden assignment'))
+expect(status == 409, 'follow-up cannot be assigned outside the recipient scope')
+order = dict(officerId=engineer['officerId'], role='ae', acting=True, orderRef='DUTY-1',
+             blockIds=[], schemes=[], startsAt=start.isoformat(), endsAt=(start + timedelta(days=1)).isoformat())
+status, duty = call('assignments', 'pd', 'POST', order)
+expect(status == 201 and duty['schemes'] == ['PIPE'], 'an empty order inherits the base scope')
+block = next(w['blockId'] for w in everything if w['scheme'] == 'PIPE')
+status, duty = call('assignments', 'pd', 'POST', dict(order, blockIds=[block], orderRef='DUTY-2'))
+expect(status == 201 and duty['blockIds'] == [block] and duty['schemes'] == ['PIPE'],
+       'narrowing a block retains the scheme restriction')
+status, _ = call('assignments', 'pd', 'POST', dict(order, schemes=[others[0]['scheme']], orderRef='DUTY-3'))
+expect(status == 409, 'delegation cannot widen base scope')
 
 if failures:
     raise SystemExit('Scope tests failed: ' + '; '.join(failures))
