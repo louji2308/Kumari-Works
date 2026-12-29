@@ -12,7 +12,7 @@ python tools/dev.py start
 ```
 
 - Open [the app](http://localhost:5173). Use this exact web origin for the development CORS settings.
-- For a first look, run the command below in a private terminal. Copy the output into **Use test token**. Rotation replaces the previous test token for `pd`. Keep the token out of chat, source files, logs and screenshots.
+- For a first look, run the command below in a private terminal. Copy the output into **Use a test token**. Rotation replaces the previous test token for `pd`. Keep the token out of chat, source files, logs and screenshots.
 - For username, password and authenticator-code sign-in, use `kw enroll <subject> <username>` through the same local Compose service. Supply the password through stdin and add the resulting private setup URI to your authenticator.
 
 ```sh
@@ -33,7 +33,7 @@ Ctrl+C stops the web launcher. Use the separate stop command for Compose. The ro
 
 ## Verify a change
 
-Run `python tools/check.py` from the root. For backend work run `go vet ./...` and `go test -race ./...` from `backend/`. The commands below use a temporary PostgreSQL cluster and require Go, PostgreSQL tools and Python. Node 20+ enables the JavaScript client checks. For the UI journey, install the Python Playwright package and set `KW_BROWSER` to the path to a Chromium executable.
+Run `python tools/check.py` from the root. For backend work run `go vet ./...` and `go test -race ./...` from `backend/`. The commands below use a temporary PostgreSQL cluster and require Go, PostgreSQL tools and Python. Node 20+ enables the JavaScript client checks. For the UI journey, install the Python Playwright package, set `KW_BROWSER` to the Chromium executable, and stop any web launcher on port 5173.
 
 ```sh
 python backend/scripts/test-local.py
