@@ -49,7 +49,7 @@ These come from `backend/api/openapi.yaml` and the handlers.
   - `404`: show "not found or not in your scope"; never reveal existence.
   - `422`: show the server message (for example "Wrong custodian", "Task not open") as text.
   - Network failure after send: the key stays pending; show "Result unknown. Retry will not duplicate it." and retry with the same key.
-- Server authority: `allowedActions` is `[]` in the register (`query.go:51`), so the UI decides which buttons to show from `ownerAssignmentId == me.assignment` and the record state. The server still enforces every rule, so the button list is a convenience, never the control.
+- Server authority: `allowedActions` is always `[]` on works, claims and tasks (`query.go:10,11,51`), so the server gives no hints. The UI decides buttons from the record state, the task owner (`ownerAssignmentId` or `recipientId` in `me.assignmentIds`) and the viewer's `permissions`. The server still enforces every rule, so the button list is a convenience, never the control.
 
 ## 4. Operations by task
 
@@ -75,7 +75,9 @@ These come from `backend/api/openapi.yaml` and the handlers.
 - Reserve: `POST /artifacts` `Upload` = `{kind evidence|import|policy, fileName, mime, bytes, sha256 hex64, workId?}`; mime is one of `application/json`, `application/pdf`, `image/jpeg`, `image/png`, `text/csv`.
 - Upload: chunked `POST /artifacts/{id}/chunks` `{offset, data(base64)}` with a key per offset; the client's `upload()` already does this and resumes from `receivedBytes`. Completion verifies sha256.
 - Link: `POST /evidence` `{workId, kind, artifactId, claimId?, itemId?, supersedesId?, capture?}`. The artifact must have `metadata.workId`, `kind=evidence`, and must not be linked yet.
-- Review: `POST /evidence/{id}/review` `{accept, reason}`; reviewer `qc`, not the uploader (verify in code before relying on it).
+- Review: `POST /evidence/{id}/review` `{accept, reason}`; needs `qc` and a pending item; the uploader cannot review (`documents.go:107`).
+- Minimum evidence: inspection, scrutiny, approval and measurement checks each require at least one accepted evidence ID (`minItems: 1`). Submit, cancel and notes accept none.
+- Pilot mode refuses uploads (`documents.go:55`) until antivirus integration is approved. Test mode accepts JPEG, PNG and PDF whose content signature matches the declared type.
 
 ### Imports (Phase 5, `source.go:166–382`)
 - Stage: `POST /imports` (202, returns a job with a batch). Preview issues: `GET /imports/{id}`, `GET /imports/{id}/issues`.
@@ -124,7 +126,7 @@ Each task: change, files, acceptance test, commit.
 - Commit: `frontend: evidence upload with resumable chunks and review`.
 
 **T3.6 · Phase 3 browser test** · `tools/ui_phase3.py` (new, Playwright)
-- Four enrolled test identities on the disposable API: `prep` (draft), `aee` (inspection), `review` (review), `bdo` (approve), `acc` (credit). The journey runs claim → inspection → review → approve → credit. Checks: stale version in two tabs (412), duplicate click with same key (one claim), wrong role refusal, reversal does not restore billable quantity (the register shows the same free quantity).
+- Six enrolled test identities on the disposable API: `prep` (upload, draft, submit), `qc` (evidence review), `aee` (inspection), `review` (scrutiny), `bdo` (approval), `acc` (no write rights). The journey: upload → QC accepts → draft → submit → inspection → scrutiny → approval. Checks: stale version in two tabs (412), duplicate click with same key (one claim), wrong role refusal, reversal does not restore billable quantity (the register shows the same free quantity).
 - Commit: `tools: browser test for the connected claim journey`.
 - Backend side: confirm the existing `tests/journey.py` already covers these operations. Add a case only if a gap is found, and then through `contract.py`.
 

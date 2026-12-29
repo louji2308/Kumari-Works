@@ -1200,14 +1200,14 @@ function render(scroll=0){
  const rr=scoped(),id=view.id,tab=['register','detail','gaps','rules','live','liveWork'].includes(id)?'register':id==='simulate'?'visits':['forecast','money','brief','history'].includes(id)?'review':id
  const unseen=alerts(rr).some(a=>!data.seen.includes(a.key))
  // Connected screens show no demo alerts or block choice, so no fixture data can be changed from them.
- const connected=['live','liveWork'].includes(id)
+ const connected=['live','liveWork','liveTasks','liveClaim'].includes(id)
  $('.display').classList.toggle('tamil',data.locale==='ta')
  $('#bar').innerHTML=(stack.length?ib('back','back','Back'):ib('user','profile','Profile','avatar'))+
  (connected?`<div class="brand static"><strong>${tr(headNames[id])}</strong><small>${tr('Read only')}</small></div>`:btn('scope',`<strong>${tr(headNames[id])}</strong><small>${scopeName()} ${icon('down',13)}</small>`,'brand','Choose block, '+scopeName()))+
  (connected?'':ib('bell','alerts','Notifications',unseen?'unread':''))+ib('menu','menu','Menu')
  $('#dock').innerHTML=[['home','home','Home'],['register','works','Works'],['visits','visits','Visits'],['review','review','Review']].map(([key,i,name])=>btn('root:'+key,icon(i,21)+tr(name),tab===key?'on':'',name)).join('')
  page.className=id
- const renderers={forecast,home,register,detail,gaps,visits,simulate,review,tasks,money,history,brief,sync,rules,handover,live:()=>liveHome(),liveWork:()=>liveWorkView()}
+ const renderers={forecast,home,register,detail,gaps,visits,simulate,review,tasks,money,history,brief,sync,rules,handover,live:()=>liveHome(),liveWork:()=>liveWorkView(),liveTasks:()=>liveTasksView(),liveClaim:()=>liveClaimView()}
  page.innerHTML=(transient?message('Browser storage unavailable. Changes last for this session only.'):'')+renderers[id](rr)
  page.scrollTop=scroll||0
  const current=$('.chips .on');if(current)current.parentElement.scrollLeft=Math.max(0,current.offsetLeft-50)
@@ -1432,6 +1432,17 @@ function click(a){
  case 'liveMore':return liveMore()
  case 'liveWork':return liveOpenWork(arg)
  case 'liveDisconnect':return liveDisconnect()
+ case 'liveTasks':go('liveTasks');return liveLoadQueue()
+ case 'liveTasksRefresh':return liveLoadQueue()
+ case 'liveTask':return liveTaskSheet(arg)
+ case 'liveTaskVerb':return liveTaskVerb(arg)
+ case 'liveClaim':go('liveClaim',{claim:arg});return liveLoadClaim(arg)
+ case 'liveClaimRefresh':return liveLoadClaim(view.claim)
+ case 'liveClaimVerb':return liveClaimVerb(arg)
+ case 'liveNewClaim':return liveClaimSheet()
+ case 'liveUpload':return liveUploadSheet()
+ case 'liveEvAccept':return liveEvReview(arg,true)
+ case 'liveEvReject':return liveEvReview(arg,false)
  case 'work':return go('detail',{w:arg})
  case 'tab':view.tab=arg;return render()
  case 'rules':return go('rules',{w:view.w})
@@ -1563,7 +1574,7 @@ const liveValue=x=>x==null||x===''?'Unknown':String(x)
 const liveStates={eligible_unbilled:'Eligible, not yet billed',eligible_provisional:'Provisional, not confirmed',uncertain:'Source check needed',disputed:'Disputed',unsupported:'Basis not supported',not_due:'Not due yet',measurement_pending:'Measurement pending',verification_pending:'Local check pending',evidence_missing:'Evidence missing',revision_required:'Revision needed',reserved:'Reserved in a draft',covered:'Already billed'}
 const liveStateLabel=s=>Object.hasOwn(liveStates,s)?liveStates[s]:liveValue(s)
 const liveWhen=t=>t?new Intl.DateTimeFormat('en-IN',{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',timeZone:'Asia/Kolkata'}).format(new Date(t)):'Unknown'
-Object.assign(headNames,{live:'Connected works',liveWork:'Work file'})
+Object.assign(headNames,{live:'Connected works',liveWork:'Work file',liveTasks:'My tasks',liveClaim:'Claim'})
 Object.assign(dict,{
  'Provisional value':'தற்காலிக மதிப்பு','Not confirmed':'உறுதிசெய்யப்படவில்லை',
  'The source feed is unavailable. Provisional values come from the last good snapshot. Confirmed bills and approvals are blocked until the register is revalidated.':'மூலத் தரவு கிடைக்கவில்லை. கடைசியாகச் சரிபார்க்கப்பட்ட நகலிலிருந்து தற்காலிக மதிப்புகள் வருகின்றன. தரவு மீண்டும் சரிபார்க்கப்படும் வரை உறுதிசெய்யப்பட்ட பில்களும் ஒப்புதல்களும் தடுக்கப்படும்.',
@@ -1663,8 +1674,8 @@ async function liveFetchWork(id){
  redraw()
  try{
   const kw=await liveKw(),path='works/'+encodeURIComponent(id)
-  const [work,elig]=await Promise.all([kw.request(path),kw.request(path+'/eligibility')])
-  live.detail={id,state:'ok',work,decision:elig.items[0]??null}
+  const [work,elig,claims,tasks,evidence]=await Promise.all([kw.request(path),kw.request(path+'/eligibility'),kw.request(path+'/claims?limit=50'),kw.request(path+'/tasks?limit=50'),kw.request(path+'/evidence?limit=50')])
+  live.detail={id,state:'ok',work,decision:elig.items[0]??null,claims:claims.items,tasks:tasks.items,evidence:evidence.items}
  }catch(e){
   live.detail={id,state:'error',error:liveFailed(e)}
  }
@@ -1701,7 +1712,7 @@ function liveHome(){
  const sources=(d.sources||[]).map(s=>liveMetric(liveValue(s.source),liveValue(s.state),`Complete through ${liveWhen(s.completeThrough)}`)).join('')
  const degraded=(d.sources||[]).some(s=>s.state==='degraded')
  const notCurrent=(d.sources||[]).some(s=>s.state!=='current')
- return title(tr('Connected works'),`Totals as of ${esc(liveWhen(d.asOf))}`)+liveBanner()+
+ return title(tr('Connected works'),`Totals as of ${esc(liveWhen(d.asOf))}`)+liveBanner()+`<div class="chips">${btn('liveTasks','My tasks','')}</div>`+
   panel(liveMetric('Works',liveValue(d.works))+liveMetric('Eligible unbilled',liveValue(d.eligibleUnbilled),liveMoney(d.unbilledPaise))+
    liveMetric(tr('Provisional value'),liveValue(d.provisionalWorks),liveMoney(d.provisionalUnbilledPaise)+' · '+tr('Not confirmed'))+
    liveMetric('Delayed works',liveValue(d.delayedWorks),'Distinct works, counted once')+liveMetric('Overdue tasks',liveValue(d.overdueTasks))+
@@ -1736,7 +1747,289 @@ function liveWorkView(){
    :message('No current assessment is available for this work.','info'))+
   (blockers?`<h3>${tr('Blockers')}</h3>`+blockers:'')+
   (ref?panel(liveMetric('Source',liveValue(ref.source))+liveMetric('Revision',liveValue(ref.revision))+liveMetric('Effective',liveWhen(ref.effectiveAt))+liveMetric('Observed',liveWhen(ref.observedAt))+liveMetric('Record hash',String(ref.hash||'').slice(0,12)||'Unknown')):'')+
+  (dec&&liveCan('prepare')&&dec.state==='eligible_unbilled'&&line?`<div class="chips">${btn('liveNewClaim','Create draft claim','on')}</div>`:'')+
+  `<h3>${tr('Claims')}</h3>`+((d.claims||[]).map(liveClaimRow).join('')||empty('No claims for this work yet.'))+
+  `<h3>${tr('Tasks')}</h3>`+((d.tasks||[]).map(liveTaskRow).join('')||empty('No tasks for this work yet.'))+
+  `<h3>${tr('Evidence')}</h3>`+(liveCan('upload')&&liveCan('evidence')?`<div class="chips">${btn('liveUpload','Upload evidence','')}</div>`:'')+((d.evidence||[]).map(liveEvRow).join('')||empty('No evidence for this work yet.'))+
   `<small>API id ${esc(w.id)}</small>`
+}
+/* Connected writes (docs/PHASES-3-8-PLAN.md section 3). The server is authoritative: buttons are a convenience,
+   and every refusal is shown as the server's text. One action keeps one Idempotency-Key. Sending the same
+   action again after a dropped connection reuses the key and body, so it cannot be applied twice.
+   A stale version (412) reloads the record and shows what changed. */
+const liveQty=/^(0|[1-9][0-9]{0,11})(\.[0-9]{1,6})?$/
+const liveScaled=s=>{const [i,f='']=s.split('.');return BigInt(i)*1000000n+BigInt((f+'000000').slice(0,6))}
+const liveCan=p=>Boolean(live.me?.permissions?.includes(p))
+const liveMine=a=>Boolean(a)&&Boolean(live.me?.assignmentIds?.includes(a))
+// datetime-local values are read as Asia/Kolkata wall time, the district's calendar.
+const liveIST=v=>/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v)?new Date(v+':00+05:30').toISOString():''
+const liveHasOpenTask=c=>Boolean(c?.tasks?.find(t=>!t.exitedAt))
+let livePend=null,liveCtx=null
+async function liveWrite(path,body,version){
+ const same=livePend&&livePend.path===path&&livePend.version===version&&JSON.stringify(livePend.body)===JSON.stringify(body)
+ if(!same)livePend={path,body,version,key:crypto.randomUUID()}
+ const p=livePend
+ try{
+  const kw=await liveKw()
+  const data=await kw.request(p.path,{body:p.body,key:p.key,version:p.version})
+  livePend=null
+  return {ok:true,data}
+ }catch(e){
+  if(e instanceof TypeError)return {ok:false,text:'The connection dropped before the result was known. Press the button again: it resends the same request and cannot be applied twice.'}
+  livePend=null
+  if(e.status===412)return {ok:false,stale:true}
+  return {ok:false,text:liveFailed(e).text}
+ }
+}
+function liveDelta(a,b,keys){return a&&b?keys.filter(k=>a[k]!==b[k]).map(k=>`${k} ${liveValue(a[k])} → ${liveValue(b[k])}`):[]}
+async function liveCommit(path,body,version,{before,keys,reload}){
+ const r=await liveWrite(path,body,version)
+ if(!r.ok&&!r.stale)return err(r.text)
+ closeSheet()
+ const after=await reload()
+ if(r.stale){const d=liveDelta(before,after,keys);return toast('This record changed since you opened it.'+(d.length?' '+d.join('; '):' The latest version is loaded.'))}
+ toast('Saved')
+}
+function liveEvidenceChoices(list){
+ const ok=(list||[]).filter(e=>e.state==='accepted')
+ return ok.length?`<fieldset class="field"><legend>Accepted evidence</legend>${ok.map(e=>`<label class="check"><input type="checkbox" name="ev" value="${esc(e.id)}"><span>${esc(liveValue(e.kind))} · revision ${esc(liveValue(e.revision))}</span></label>`).join('')}</fieldset>`:message('No accepted evidence for this work yet.','info')
+}
+const liveChosen=()=>[...document.querySelectorAll('input[name=ev]:checked')].map(i=>i.value)
+const liveClaimRow=c=>btn('liveClaim:'+c.id,`<div class="between"><strong>${esc(liveValue(c.number||'Draft claim'))}</strong>${tag(esc(liveValue(c.phase)))}</div><small>${esc(liveValue(c.billType))} · ${esc(liveMoney(c.grossPaise))} · ${esc(liveValue(c.reservationState))}</small>`,'card')
+const liveTaskRow=t=>btn('liveTask:'+t.id,`<div class="between"><small>${esc(liveValue(t.stage))} · ${esc(liveValue(t.state))}</small>${t.late?tag('Late','rose'):''}</div><h3>${esc(liveValue(t.action||t.stage))}</h3><small>${liveMine(t.ownerAssignmentId)?'Yours':liveMine(t.recipientId)?'Awaiting your receipt':'Another officer'}</small>`,'card')
+
+// Claim: create from an eligible decision (POST /claims). The bill type and decision come from the server.
+function liveClaimSheet(){
+ const d=live.detail,dec=d?.decision,line=(dec?.lines||[])[0]
+ if(!dec||dec.state!=='eligible_unbilled'||!line)return err('No eligible quantity is available for a new claim.')
+ ask('Create draft claim',message(`Bill type ${esc(liveValue(dec.billType))}. The draft reserves this quantity until it is submitted or cancelled.`,'info')+
+  `<label class="field">Quantity (free ${esc(liveValue(line.freeQty))})<input id="cQty" inputmode="decimal" value="${esc(liveValue(line.freeQty))}" autocomplete="off"></label>`+
+  `<label class="field">Payee reference<input id="cPayee" maxlength="80" autocomplete="off"></label>`+liveEvidenceChoices(d.evidence),
+  'Create draft',()=>liveDoCreateClaim(dec,line))
+}
+async function liveDoCreateClaim(dec,line){
+ const qty=val('cQty'),payee=val('cPayee'),ev=liveChosen()
+ if(!liveQty.test(qty)||liveScaled(qty)===0n)return err('Enter a positive quantity with at most 6 decimals')
+ if(liveScaled(qty)>liveScaled(String(line.freeQty)))return err('The quantity is more than the free quantity')
+ if(dec.billType==='final'&&liveScaled(qty)!==liveScaled(String(line.freeQty)))return err('A final bill must cover the whole free quantity')
+ if(!payee)return err('Enter the payee reference')
+ const body={decisionIds:[dec.id],billType:dec.billType,lines:[{lotId:line.lotId,qty}],evidenceIds:ev,payeeRef:payee}
+ const r=await liveWrite('claims',body,undefined)
+ if(!r.ok)return err(r.text)
+ closeSheet();go('liveClaim',{claim:r.data.id});await liveLoadClaim(r.data.id);toast('Draft claim created')
+}
+async function liveLoadClaim(id){
+ live.claim={id,state:'loading'}
+ if(view.id==='liveClaim')redraw()
+ try{
+  const kw=await liveKw(),path='claims/'+encodeURIComponent(id)
+  const [claim,tasks]=await Promise.all([kw.request(path),kw.request('tasks?limit=50&claimId='+encodeURIComponent(id))])
+  const ev=await kw.request('works/'+encodeURIComponent(claim.workIds[0])+'/evidence?limit=50')
+  live.claim={id,state:'ok',claim,tasks:tasks.items,evidence:ev.items}
+ }catch(e){live.claim={id,state:'error',error:liveFailed(e)}}
+ if(view.id==='liveClaim'&&view.claim===id)redraw()
+ return live.claim.claim??null
+}
+function liveClaimView(){
+ const c=live.claim
+ if(!c||c.id!==view.claim||c.state==='loading')return title(tr('Claim'))+message('Loading from the API…','info')
+ if(c.state==='error')return title(tr('Claim'))+message(esc(c.error.text),'info')+`<div class="chips">${btn('liveClaimRefresh',tr('Try again'),'on')}</div>`
+ const k=c.claim,open=c.tasks.find(t=>!t.exitedAt)||null,mine=liveMine(open?.ownerAssignmentId),acts=[]
+ if(open&&mine){
+  if(k.phase==='draft'&&open.stage==='draft'&&liveCan('prepare'))acts.push(btn('liveClaimVerb:submit','Submit','on'))
+  if(k.phase==='returned'&&open.stage==='fix'&&liveCan('prepare'))acts.push(btn('liveClaimVerb:revise','Revise','on'))
+  if(['draft','returned'].includes(k.phase)&&liveCan('prepare'))acts.push(btn('liveClaimVerb:cancel','Cancel',''))
+  if(k.phase==='submitted'&&open.stage==='approve'&&liveCan('approve'))acts.push(btn('liveClaimVerb:approve','Approve','on'),btn('liveClaimVerb:reject','Reject',''))
+ }
+ return title(esc(liveValue(k.number||'Draft claim')),`${esc(liveValue(k.billType))} · ${esc(liveValue(k.phase))} · revision ${esc(liveValue(k.revision))}`)+
+  liveBanner()+
+  panel(liveMetric('Gross',liveMoney(k.grossPaise))+liveMetric('Net',liveMoney(k.netPaise))+liveMetric('Reservation',liveValue(k.reservationState))+liveMetric('Payee reference',liveValue(k.payeeRef)))+
+  `<h3>${tr('Lines')}</h3>`+(k.lines||[]).map(l=>panel(liveMetric('Lot',liveValue(l.lotId))+liveMetric('Quantity',liveValue(l.qty)))).join('')+
+  `<h3>${tr('Tasks')}</h3>`+(c.tasks.length?c.tasks.map(liveTaskRow).join(''):empty('No tasks for this claim.'))+
+  (acts.length?`<div class="chips">${acts.join('')}</div>`:message('No action is available to you on this claim at this stage.','info'))+
+  `<small>API id ${esc(k.id)} · version ${esc(k.version)}</small>`
+}
+// Each claim command reloads the record afterwards, so the screen shows the server's state.
+async function liveClaimVerb(verb){
+ const c=live.claim?.claim
+ if(!c)return
+ const open=live.claim.tasks.find(t=>!t.exitedAt)
+ const before=c,keys=['phase','revision','netPaise','reservationState']
+ const send=(sub,body)=>liveCommit('claims/'+encodeURIComponent(c.id)+'/'+sub,body,c.version,{before,keys,reload:()=>liveLoadClaim(c.id)})
+ const note=()=>val('note')
+ const evBox=liveEvidenceChoices(live.claim.evidence)
+ if(verb==='submit')return ask('Submit claim',message('Submitting sends the draft to independent inspection. The reservation is kept.','info')+field('Note','note','area')+evBox,'Submit',()=>{
+  if(!note())return err('Enter a note')
+  send('submit',{reasonCode:'SUBMIT',note:note(),evidenceIds:liveChosen()})
+ })
+ if(verb==='cancel')return ask('Cancel claim',message('Cancelling releases the reserved quantity for other claims.','info')+field('Note','note','area'),'Cancel claim',()=>{
+  if(!note())return err('Enter a note')
+  send('cancel',{reasonCode:'CANCEL',note:note(),evidenceIds:[]})
+ })
+ if(verb==='reject')return ask('Reject claim',message('Rejection is final for this claim. Unused quantity is released.','info')+field('Note','note','area'),'Reject',()=>{
+  if(!note())return err('Enter a note')
+  send('reject',{reasonCode:'REJECT',note:note(),evidenceIds:[]})
+ })
+ if(verb==='approve')return ask('Approve claim',message('Approval converts the reservation once. The creator cannot approve.','info')+field('Reason','note','area')+evBox,'Approve',()=>{
+  if(!note())return err('Enter a reason')
+  if(!liveChosen().length)return err('Choose at least one accepted evidence item')
+  send('approve',{taskId:open.id,evidenceIds:liveChosen(),reason:note()})
+ })
+ if(verb==='revise'){
+  // A revision keeps the same lot, quantity, payee and bill type, so only the evidence can change.
+  const dec=await liveKw().then(kw=>kw.request('works/'+encodeURIComponent(c.workIds[0])+'/eligibility')).then(r=>r.items[0]).catch(e=>(err(liveFailed(e).text),null))
+  if(!dec)return
+  return ask('Revise claim',message('Revision keeps the lot, quantity, payee and bill type. Change the evidence only.','info')+evBox,'Resubmit',()=>{
+   const line=c.lines[0]
+   send('revise',{decisionIds:[dec.id],billType:c.billType,lines:[{lotId:line.lotId,qty:line.qty}],evidenceIds:liveChosen(),payeeRef:c.payeeRef})
+  })
+ }
+}
+
+// Task: custody and stage actions (POST /tasks/{id}/...). The owner check is the server's; the buttons follow it.
+function liveTaskVerbs(t,mine,recv){
+ const v=[],open=t.state==='open'
+ if(t.state==='in_transit'&&recv&&liveCan('receive'))v.push(['acknowledge','Acknowledge receipt'])
+ if(open&&mine){
+  if(liveCan('act'))v.push(['dispatch','Dispatch'],['hold','Hold'])
+  if(liveCan('assign'))v.push(['transfer','Transfer'])
+  if(t.stage==='inspection'&&liveCan('inspect'))v.push(['inspect','Record inspection'])
+  if(t.stage==='review'&&liveCan('scrutinise'))v.push(['scrutinise','Record scrutiny'],['return','Return with defects'])
+  if(t.stage==='review'&&!t.claimId&&liveCan('act'))v.push(['resolve','Resolve follow-up'])
+ }
+ if(t.state==='held'&&mine&&liveCan('act'))v.push(['resume','Resume'])
+ if(t.state!=='resolved'&&liveCan('act'))v.push(['notes','Add note'])
+ return v
+}
+async function liveTaskSheet(id){
+ liveCtx=null
+ try{
+  const kw=await liveKw(),task=await kw.request('tasks/'+encodeURIComponent(id))
+  const claim=task.claimId?await kw.request('claims/'+encodeURIComponent(task.claimId)):null
+  const evidence=claim?(await kw.request('works/'+encodeURIComponent(task.workId)+'/evidence?limit=50')).items:[]
+  liveCtx={task,claim,evidence}
+ }catch(e){return toast(liveFailed(e).text)}
+ const t=liveCtx.task,verbs=liveTaskVerbs(t,liveMine(t.ownerAssignmentId),liveMine(t.recipientId))
+ sheet('Task · '+esc(liveValue(t.stage)),pairs([['State',esc(liveValue(t.state))],['Owner',liveMine(t.ownerAssignmentId)?'You':'Another officer'],['Due',esc(liveWhen(t.dueAt))],['Late',t.late?'Yes':'No']])+
+  (t.blockers||[]).map(b=>message(`<strong>${esc(liveValue(b.code))}</strong><br>${esc(liveValue(b.reason))}`,'flag')).join('')+
+  (verbs.length?`<div class="chips">${verbs.map(([k,l])=>btn('liveTaskVerb:'+k,l,'')).join('')}</div>`:message('No action is available to you on this task.','info'))+
+  `<small>Version ${esc(t.version)}</small>`)
+}
+function liveTaskVerb(verb){
+ const {task:t,claim,evidence}=liveCtx||{}
+ if(!t)return
+ const ev=liveEvidenceChoices(evidence),note=()=>val('note')
+ const noteBox=field('Note','note','area')
+ const forms={
+  dispatch:[field('Destination assignment ID','dest')+field('Reason','why'),()=>({destinationAssignmentId:val('dest'),reason:val('why')})],
+  transfer:[field('New assignment ID','dest')+field('Order reference','orderRef')+field('Reason','why'),()=>({assignmentId:val('dest'),orderRef:val('orderRef'),reason:val('why')})],
+  hold:[noteBox+field('Review date and time (IST)','reviewAt','datetime-local'),()=>({reasonCode:'HOLD',reviewAt:liveIST(val('reviewAt')),note:note()})],
+  resume:[noteBox,()=>({reasonCode:'RESUME',note:note()})],
+  acknowledge:[noteBox,()=>({reasonCode:'RECEIPT',note:note()})],
+  notes:[noteBox,()=>({reasonCode:'NOTE',note:note()})],
+  resolve:[noteBox,()=>({reasonCode:'RESOLVED',note:note()})],
+  inspect:[`<label class="check"><input type="checkbox" id="accepted" checked><span>Inspection accepted</span></label>`+field('Visit date and time (IST)','visitAt','datetime-local')+field('Remarks','remarks','area')+ev,()=>({visitAt:liveIST(val('visitAt')),evidenceIds:liveChosen(),accepted:$('#accepted').checked,remarks:val('remarks')})],
+  scrutinise:[ev,()=>({revision:claim?.revision,evidenceIds:liveChosen()})],
+  return:[field('Defects, one per line as field | reason','defects','area')+ev,()=>({revision:claim?.revision,defects:val('defects').split('\n').map(s=>s.split('|').map(x=>x.trim())).filter(p=>p[0]||p[1]).map(([f,r])=>({field:f||'Item',reason:r||''}))})],
+ }
+ const [html,build]=forms[verb]||[]
+ if(!build)return
+ ask(esc(verb[0].toUpperCase()+verb.slice(1)),html,'Save',()=>liveTaskCommit(verb,build()))
+}
+async function liveTaskCommit(verb,body){
+ const t=liveCtx?.task
+ if(!t)return
+ // Client checks only catch empty required fields and malformed IDs. The server still decides every rule.
+ const blank=Object.entries(body).some(([k,v])=>v===''||v===undefined||v===null||(k==='defects'&&!v.length))
+ if(blank)return err('Fill in the required fields. Date and time use the Indian calendar (IST).')
+ if(verb==='dispatch'||verb==='transfer'){
+  const dest=verb==='dispatch'?body.destinationAssignmentId:body.assignmentId
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(dest))return err('Enter the assignment ID of another officer')
+ }
+ if(verb==='return'&&body.defects.some(x=>!x.reason))return err('Each defect needs a reason')
+ if((verb==='inspect'||verb==='scrutinise')&&!body.evidenceIds.length)return err('Choose at least one accepted evidence item')
+ const before=t,keys=['stage','state','ownerAssignmentId','recipientId']
+ const reload=async()=>{await liveReloadCurrent();try{return await (await liveKw()).request('tasks/'+encodeURIComponent(t.id))}catch{return null}}
+ await liveCommit('tasks/'+encodeURIComponent(t.id)+'/'+verb,body,t.version,{before,keys,reload})
+}
+async function liveReloadCurrent(){
+ if(view.id==='liveClaim')return liveLoadClaim(view.claim)
+ if(view.id==='liveWork')return liveFetchWork(view.work)
+ if(view.id==='liveTasks')return liveLoadQueue()
+}
+// Task queue for this identity: the server filters what is visible; "Yours" is an owner or recipient match.
+async function liveLoadQueue(){
+ live.queue={...(live.queue||{}),state:'loading'}
+ if(view.id==='liveTasks')redraw()
+ try{
+  const kw=await liveKw(),p=await kw.request('tasks?limit=50')
+  live.queue={state:'ok',items:p.items,nextCursor:p.nextCursor??null}
+ }catch(e){live.queue={state:'error',error:liveFailed(e)}}
+ if(view.id==='liveTasks')redraw()
+}
+// Evidence: a file is hashed in the browser, reserved, sent in resumable chunks, then linked to the work.
+// QC accepts or rejects it. Pilot upload is refused by the server until antivirus integration is approved.
+const liveMimes=['image/jpeg','image/png','application/pdf']
+let liveUp=null // the last reservation, kept so a failed upload resumes from receivedBytes with the same keys
+function liveEvRow(e){
+ const review=e.state==='pending'&&liveCan('qc')
+ return panel(liveMetric('Kind',liveValue(e.kind))+liveMetric('State',liveValue(e.state))+liveMetric('Revision',liveValue(e.revision))+
+  (e.reason?liveMetric('Reason',liveValue(e.reason)):'')+
+  (review?`<div class="chips">${btn('liveEvAccept:'+e.id,'Accept','on')}${btn('liveEvReject:'+e.id,'Reject','')}</div>`:''))
+}
+function liveUploadSheet(){
+ const w=live.detail?.id
+ if(!w)return
+ ask('Upload evidence',message('Upload one photo or PDF of this work. QC must accept it before it can support a claim, an inspection or an approval.','info')+
+  `<label class="field">Kind<select id="evKind"><option value="site-photo">Site photo</option><option value="inspection-report">Inspection report</option><option value="bill-copy">Bill copy</option></select></label>`+
+  `<label class="field">File (JPEG, PNG or PDF)<input type="file" id="evFile" accept="image/jpeg,image/png,application/pdf"></label>`,
+  'Upload',()=>liveDoUpload(w))
+}
+async function liveDoUpload(w){
+ const f=$('#evFile')?.files?.[0],kind=val('evKind')
+ if(!f)return err('Choose a file')
+ if(!liveMimes.includes(f.type))return err('Use a JPEG, PNG or PDF file')
+ const buf=await f.arrayBuffer()
+ const sha=[...new Uint8Array(await crypto.subtle.digest('SHA-256',buf))].map(b=>b.toString(16).padStart(2,'0')).join('')
+ let art=liveUp&&liveUp.sha===sha&&liveUp.workId===w?liveUp.art:null
+ if(!art){
+  const r=await liveWrite('artifacts',{kind:'evidence',fileName:f.name.slice(0,200),mime:f.type,bytes:f.size,sha256:sha,workId:w},undefined)
+  if(!r.ok)return err(r.text)
+  art=r.data
+  liveUp={sha,workId:w,art,keys:new Map()}
+ }
+ try{
+  const kw=await liveKw()
+  await kw.upload(art.id,new Blob([buf],{type:f.type}),async(id,offset)=>{
+   if(!liveUp.keys.has(offset))liveUp.keys.set(offset,crypto.randomUUID())
+   return liveUp.keys.get(offset)
+  })
+ }catch(e){return err(liveFailed(e).text+' The upload can resume: press Upload again with the same file.')}
+ const r=await liveWrite('evidence',{workId:w,kind,artifactId:art.id},undefined)
+ if(!r.ok)return err(r.text)
+ liveUp=null
+ closeSheet();await liveFetchWork(w);toast('Uploaded. A QC reviewer must accept it.')
+}
+function liveEvReview(id,accept){
+ const e=live.detail?.evidence?.find(x=>x.id===id)
+ if(!e)return
+ ask(accept?'Accept evidence':'Reject evidence',message('Your reason is recorded with the decision. The uploader cannot review their own file.','info')+field('Reason','note','area'),accept?'Accept':'Reject',()=>{
+  const reason=val('note')
+  if(!reason)return err('Enter a reason')
+  const reload=async()=>{await liveFetchWork(live.detail.id);return live.detail?.evidence?.find(x=>x.id===id)??null}
+  return liveCommit('evidence/'+encodeURIComponent(id)+'/review',{accept,reason},e.version,{before:e,keys:['state','reason'],reload})
+ })
+}
+function liveTasksView(){
+ const q=live.queue||{state:'idle'}
+ const head=title('My tasks','Tasks visible to this identity')+liveBanner()
+ if(q.state==='idle'||q.state==='loading')return head+message('Loading from the API…','info')
+ if(q.state==='error')return head+message(esc(q.error.text),'info')+`<div class="chips">${btn('liveTasksRefresh',tr('Try again'),'on')}</div>`
+ const yours=q.items.filter(t=>liveMine(t.ownerAssignmentId)||liveMine(t.recipientId))
+ const others=q.items.filter(t=>!yours.includes(t))
+ return head+`<h3>${tr('Yours')}</h3>`+(yours.map(liveTaskRow).join('')||empty('No open tasks for you.'))+
+  (others.length?`<h3>Visible to you</h3>`+others.map(liveTaskRow).join(''):'')+
+  (q.nextCursor?message('Only the first 50 tasks are shown in this view.','info'):'')
 }
 </script>
 </body></html>
