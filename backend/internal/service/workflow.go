@@ -38,6 +38,7 @@ func (q *req) claimCommand() any {
 		input(len(ids) == 1, "This profile covers one work per claim")
 		w := q.str("select work_id::text from decisions where id=$1", ids[0])
 		q.requireWork(w)
+		q.requireAuthoritative()
 		dec := q.evaluate(w)
 		require(dec["id"] == ids[0] && dec["state"] == "eligible_unbilled" && dec["billType"] == b["billType"], "Refresh eligibility")
 		xs := list(b["lines"])
@@ -71,6 +72,7 @@ func (q *req) claimCommand() any {
 	}
 	require(task["state"] == "open", "Task not open")
 	if verb != "cancel" && verb != "reject" {
+		q.requireAuthoritative()
 		current := q.calculate(w)
 		require(has([]string{"eligible_unbilled", "reserved"}, get(current, "state")), "Review source or coverage before continuing")
 	}

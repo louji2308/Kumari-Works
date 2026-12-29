@@ -78,19 +78,32 @@ func (a *App) Step(ctx context.Context, scheduled bool) error {
 	if pending || scheduled {
 		raw, fetchErr = a.load(ctx)
 	}
+	if fetchErr != nil {
+		// Feed outage: degrade the register and keep the last-known-good snapshots. The cursor and the
+		// freshness watermark do not move, and a feed failure never marks the register as conflicted.
+		log.Printf("source unavailable: %s", feedErrorCode)
+		if e := a.atomic(ctx, func(q *req) {
+			q.clock()
+			q.degrade(feedErrorCode)
+			q.tick()
+		}); e != nil {
+			log.Print("worker degrade failed")
+		}
+		return fetchErr
+	}
 	err := a.atomic(ctx, func(q *req) {
 		q.clock()
 		if pending || scheduled {
-			check(fetchErr)
 			q.apply(raw, "")
 			q.exec("update jobs set state='succeeded' where state='queued' and kind='sync'")
 		}
 		q.tick()
 	})
 	if err != nil {
+		// Data rejected (contract, revision or parse failure): the register is in conflict until a valid snapshot arrives.
 		if e := a.atomic(ctx, func(q *req) {
 			q.clock()
-			q.exec("update sources set status='conflict'")
+			q.exec("update sources set status='conflict' where code='register'")
 			for _, m := range q.all("select jsonb_build_object('id',id) from works") {
 				w := get(m, "id")
 				q.evaluate(w)
@@ -103,6 +116,20 @@ func (a *App) Step(ctx context.Context, scheduled bool) error {
 		}
 	}
 	return err
+}
+
+// feedErrorCode is the only feed failure detail stored or logged. URLs and response bodies stay out of the database.
+const feedErrorCode = "FEED_UNAVAILABLE"
+
+// degrade marks the register as degraded and re-evaluates every work. Eligibility is then provisional
+// while the snapshot is within the freshness limit, and suppressed after it.
+func (q *req) degrade(code string) {
+	q.exec(`update sources set status=case when status='conflict' then status else 'degraded' end,
+		last_error_code=$1,last_error_at=$2,degraded_since=coalesce(degraded_since,$2) where code='register'`, code, q.now)
+	q.exec("update jobs set state='failed',details=details||jsonb_build_object('errorCode',$1::text) where state='queued' and kind='sync'", code)
+	for _, m := range q.all("select jsonb_build_object('id',id) from works") {
+		q.evaluate(get(m, "id"))
+	}
 }
 func (a *App) Init(ctx context.Context) (map[string]string, error) {
 	tokens := map[string]string{}

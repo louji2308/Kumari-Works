@@ -45,7 +45,7 @@ func (q *req) pg(a []M) M {
 	return m
 }
 func (q *req) feeds() []M {
-	return q.all(`select jsonb_strip_nulls(jsonb_build_object('sourceId',id,'source',code,'lastSuccess',last_success,'completeThrough',complete_through,'state',case when complete_through < $1::timestamptz-interval '48 hours' then 'stale' else status end)) from sources`, q.now)
+	return q.all(`select jsonb_strip_nulls(jsonb_build_object('sourceId',id,'source',code,'lastSuccess',last_success,'completeThrough',complete_through,'cursor',cursor_token,'degradedSince',degraded_since,'lastErrorCode',last_error_code,'state',case when status in ('degraded','conflict') then status when complete_through < $1::timestamptz-make_interval(hours => (select freshness_hours from runtime)) then 'stale' else status end)) from sources`, q.now)
 }
 func (q *req) works(query bool) []M {
 	a := q.all(`select jsonb_strip_nulls(jsonb_build_object('id',w.id,'version',w.version,'code',w.code,'name',labels->>'en','blockId',w.block_id,'scheme',w.scheme,'estimatePaise',w.estimate,'physicalBps',progress_bps,'physicalState',physical_state,'basis',s.row_data->>'basis','contractState',contract_state,'retentionState','unknown','maintenanceState','unknown','activeTaskIds',array(select t.id from task_api t where t.work_id=w.id and exited_at is null order by t.due_at,t.id),'primaryStage',(select t.stage from task_api t where t.work_id=w.id and exited_at is null order by t.due_at,t.id limit 1),'allowedActions','[]'::jsonb,'freshness',jsonb_build_object('sourceId',s.source_id,'source','register','completeThrough',s.updated_at,'state',case when updated_at < $1::timestamptz-interval '48 hours' then 'stale' when row_data->>'registerComplete'='false' then 'missing' else 'current' end))) from works w join source_snapshots s on s.work_id=w.id where kw.visible_work(w.id) order by w.code`, q.now)
@@ -159,7 +159,7 @@ func (q *req) register(kind string) any {
 		return q.pg(claims)
 	}
 	workByID := map[string]M{}
-	totals := M{"asOf": q.now, "works": len(chosen), "ongoingWorks": 0, "pendingClaims": 0, "overdueClaims": len(lateClaims), "delayedWorks": len(late), "overdueTasks": 0, "eligibleUnbilled": 0, "unbilledPaise": 0, "uncertainWorks": 0, "outstandingPaise": 0, "sources": q.feeds()}
+	totals := M{"asOf": q.now, "works": len(chosen), "ongoingWorks": 0, "pendingClaims": 0, "overdueClaims": len(lateClaims), "delayedWorks": len(late), "overdueTasks": 0, "eligibleUnbilled": 0, "unbilledPaise": 0, "provisionalWorks": 0, "provisionalUnbilledPaise": 0, "uncertainWorks": 0, "outstandingPaise": 0, "sources": q.feeds()}
 	inc := func(m M, k string, n int) { m[k] = num(m[k]) + n }
 	seen := map[string]bool{}
 	group := func(dim, key, w, c string, task, over bool) {
@@ -194,6 +194,11 @@ func (q *req) register(kind string) any {
 		if dec["state"] == "eligible_unbilled" {
 			inc(totals, "eligibleUnbilled", 1)
 			inc(totals, "unbilledPaise", num(dec["grossPaise"]))
+		}
+		// Provisional value is reported apart from confirmed value and is never counted as unbilled.
+		if dec["state"] == "eligible_provisional" {
+			inc(totals, "provisionalWorks", 1)
+			inc(totals, "provisionalUnbilledPaise", num(dec["grossPaise"]))
 		}
 		if has([]string{"uncertain", "disputed", "unsupported"}, get(dec, "state")) {
 			inc(totals, "uncertainWorks", 1)

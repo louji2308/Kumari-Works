@@ -23,6 +23,14 @@ s['Batch']={'type':'object','properties':{'csv':{'type':'string','maxLength':200
 s['Device']={'type':'object','properties':{'installation':{'type':'string','format':'uuid'},'pushToken':{'type':'string','maxLength':4096}},'required':['installation'],'additionalProperties':False}
 s['Sync']={'type':'object','properties':{'cursor':{'type':'integer'},'changes':{'type':'array','items':{'type':'object'}},'hasMore':{'type':'boolean'}},'required':['cursor','changes','hasMore']}
 s['Binary']={'type':'string','format':'binary'}
+# Feed degradation and provisional eligibility (db/005_feed_state.sql).
+s['Feed']['properties']['state']['enum'].append('degraded')
+s['Feed']['properties']['degradedSince']={'type':'string','format':'date-time','description':'When the feed first failed in the current outage'}
+s['Feed']['properties']['lastErrorCode']={'type':'string','description':'Fixed code only. No URL or response body is stored'}
+s['Decision']['properties']['state']['enum'].append('eligible_provisional')
+s['Decision']['properties']['provisional']={'type':'boolean','description':'True while the register is degraded but the watermark is inside the freshness limit'}
+s['Dashboard']['properties']['provisionalWorks']={'type':'integer'}
+s['Dashboard']['properties']['provisionalUnbilledPaise']={'type':'integer','description':'Provisional value, reported apart from unbilledPaise'}
 s['Result']={'type':'object'}
 s['Chunk']={'type':'object','properties':{'offset':{'type':'integer','minimum':0},'data':{'type':'string','maxLength':1500000}},'required':['offset','data'],'additionalProperties':False}
 s['CommandPage']={'type':'object','properties':{'permissions':{'type':'array','items':{'type':'string'}}}}

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -66,6 +67,18 @@ func main() {
 		must(e)
 		fmt.Println(uri)
 		fmt.Fprintln(os.Stderr, "Add this setup URI to the authenticator app now. It is shown only once; the server keeps the secret sealed.")
+	case "freshness":
+		// The watermark limit after which current eligibility is suppressed. Pending TNRD validation of the figure.
+		if len(os.Args) != 3 {
+			log.Fatal("freshness <hours, 1-168>")
+		}
+		h, e := strconv.Atoi(os.Args[2])
+		if e != nil || h < 1 || h > 168 {
+			log.Fatal("freshness must be between 1 and 168 hours")
+		}
+		_, e = a.DB.Exec(ctx, "update runtime set freshness_hours=$1", h)
+		must(e)
+		fmt.Printf("freshness limit set to %d hours\n", h)
 	case "sync":
 		must(a.Step(ctx, true))
 	case "worker":

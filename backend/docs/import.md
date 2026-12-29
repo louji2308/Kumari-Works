@@ -35,3 +35,20 @@ For Excel, install scripts/requirements.txt and run `python scripts/xlsx-to-csv.
 A repeated snapshot is a no-op. A new revision is mandatory for changed fields, including a fresh timestamp. Preserve agreement, rate, unit, basis, block, scheme, trigger and cap text exactly on refresh. For example, changing 1000 to 1000.0 may require independent review. A failed worker pull marks the feed conflicted and suppresses eligibility. Restore the last valid feed, then publish corrections with higher revisions. A valid partial feed cannot prove completeness. Keep one authoritative import path per environment to prevent stale file replay after a manual commit.
 
 For a real connector, agree on endpoint access, ownership, cut-off, stable keys, pagination, cancellations, revised sanctions, matching between external and local bill lines, and a daily total reconciliation. Preserve original source versions separately from reviewed projections. Never invent a missing bill or turn an absent field into zero.
+
+## Feed outages, freshness and provisional eligibility
+
+These rules apply to the register feed (`kw.csv.v1`). Database migration `005_feed_state.sql` adds the state.
+
+- **Feed outage** (the source cannot be fetched, or returns a non-200 status). The register status becomes `degraded`. Its last good snapshots are kept. The import cursor and the freshness watermark do not move. The feed reports a fixed `lastErrorCode` (`FEED_UNAVAILABLE`); no URL or response body is stored or logged.
+- **Rejected data** (the feed is reachable but the content fails validation, or a revision or scope rule is broken). This is a conflict. The register status becomes `conflict` and eligibility is suppressed for every work at once. A valid snapshot clears it. An outage never sets `conflict`.
+- **Freshness.** A work's watermark is its snapshot `asOf`. The limit is `runtime.freshness_hours` (default 48, range 1 to 168), set with `kw freshness <hours>`. The value is pending TNRD validation.
+  - Inside the limit while the register is `degraded`: state `eligible_provisional`, `provisional: true`. Value is reported as `provisionalUnbilledPaise`, apart from `unbilledPaise`.
+  - Outside the limit: state `uncertain`. Current eligibility is suppressed. Earlier decisions are kept with `current = false`.
+  - Conflict or incomplete register: `uncertain` at once, whatever the age.
+- **Authority.** While the register is not `current`, these are refused with a 422 "Source revalidation required": claim reservation, claim submission, revision, approval. Cancel and reject still work. Eligibility states other than `eligible_unbilled` are not accepted by these steps either.
+- **Replay does not renew freshness.** An identical snapshot is skipped, so its `asOf` stays where it was. A changed row needs a newer revision and carries its own watermark. A replay of the same file during an expired period leaves eligibility suppressed.
+- **Recovery.** Any successful apply clears `degraded` and `conflict`, then re-evaluates every work. Restoring confirmed eligibility needs a successful validation and a watermark inside the limit.
+- **Feed listing** (`/sources`). `state` is `degraded` or `conflict` first, then `stale` when the register's watermark is outside the limit, then the stored status. `cursor` is the hash of the last applied file. `degradedSince` and `lastErrorCode` show the current outage.
+
+Tested by `tests/recovery.py`: outage, provisional value kept apart, cursor unchanged, freshness expiry after a 7-day clock move, replay during expiry, restoration by a newer revision, and rejected data as conflict.

@@ -11,8 +11,18 @@ def sync(src,ok):
 raw=pathlib.Path("examples/works.csv").read_bytes()
 class Source(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        # /fail is an outage (HTTP 503). /bad is a reachable feed with rejected data.
+        if self.path=='/fail':
+            self.send_response(503);self.end_headers();return
         self.send_response(200);self.end_headers()
         self.wfile.write(raw if self.path=='/ok' else b'bad headers\n1')
+def post(path,body):
+    req=urllib.request.Request(base+path,data=json.dumps(body).encode(),headers={'Content-Type':'application/json','Authorization':'Bearer '+tokens['data'],'Idempotency-Key':str(uuid.uuid4())})
+    return json.load(urllib.request.urlopen(req))
+def feed(name):
+    feeds=get('sources')
+    feeds=feeds['items'] if isinstance(feeds,dict) else feeds
+    return next(f for f in feeds if f['source']==name)
 def batch(data):
     req=urllib.request.Request(base+'test/batch',data=json.dumps({'csv':data}).encode(),headers={'Content-Type':'application/json','Authorization':'Bearer '+tokens['data'],'Idempotency-Key':str(uuid.uuid4())})
     return json.load(urllib.request.urlopen(req))
@@ -32,5 +42,38 @@ with http.server.HTTPServer(('127.0.0.1',0),Source) as httpd:
     assert get('dashboard')['unbilledPaise']==37500000
     sync(src+'/ok',True)
     assert get("works")["total"]==n and get('dashboard')['eligibleUnbilled']==1
+    # Outage: the register is degraded, not conflicted. The last good snapshot gives provisional value,
+    # reported apart from confirmed value, and the cursor does not move.
+    before=feed('register')
+    sync(src+'/fail',False)
+    during=feed('register')
+    assert during['state']=='degraded',during
+    assert during.get('cursor')==before.get('cursor') and during.get('completeThrough')==before.get('completeThrough')
+    dash=get('dashboard')
+    assert dash['eligibleUnbilled']==0 and dash['unbilledPaise']==0
+    assert dash['provisionalWorks']==1 and dash['provisionalUnbilledPaise']==37500000,dash
+    print('PASS outage degrades the register with provisional value kept apart')
+    # Freshness expiry: the watermark is now outside the limit. Current eligibility is suppressed.
+    post('test/clock',{'days':7})
+    dash=get('dashboard')
+    assert dash['eligibleUnbilled']==0 and dash['provisionalWorks']==0 and dash['unbilledPaise']==0,dash
+    # Replaying the identical snapshot does not refresh the watermark.
+    sync(src+'/ok',True)
+    dash=get('dashboard')
+    assert dash['eligibleUnbilled']==0 and dash['provisionalWorks']==0,dash
+    print('PASS freshness expiry suppresses eligibility and replay does not renew it')
+    # A newer revision with a fresh watermark restores eligibility.
+    assert batch(fresh.replace(',1,AG1,',',2,AG1,'))['changed']==1
+    dash=get('dashboard')
+    assert dash['eligibleUnbilled']==1 and dash['provisionalWorks']==0,dash
+    # Other works in the register still have old watermarks, so the feed reads stale. It is no longer degraded.
+    assert feed('register')['state'] not in ('degraded','conflict')
+    print('PASS recovery after a newer revision restores confirmed eligibility')
+    # Rejected data is a conflict, not an outage. It suppresses eligibility at once, and a valid snapshot clears it.
+    sync(src+'/bad',False)
+    assert feed('register')['state']=='conflict' and get('dashboard')['eligibleUnbilled']==0
+    sync(src+'/ok',True)
+    assert feed('register')['state'] not in ('degraded','conflict') and get('dashboard')['eligibleUnbilled']==1
+    print('PASS rejected data conflicts at once and a valid snapshot clears the conflict')
     httpd.shutdown()
 print("PASS failed source, restart, HTTP snapshot replay and no loss")

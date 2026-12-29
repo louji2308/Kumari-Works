@@ -36,6 +36,7 @@ type req struct {
 	tx                                                    pgx.Tx
 	r                                                     *http.Request
 	now                                                   time.Time
+	freshness                                             int // hours; from runtime.freshness_hours
 	user, assignment, role, key, request, path, id, token string
 	perms                                                 []string
 	body                                                  M
@@ -159,7 +160,7 @@ func (q *req) audit(work, claim, entity, action string, detail M) {
 	}
 }
 func (q *req) clock() {
-	check(q.scan("select now()+offset_days*interval '1 day' from runtime where mode=$1", q.Mode).Scan(&q.now))
+	check(q.scan("select now()+offset_days*interval '1 day',freshness_hours from runtime where mode=$1", q.Mode).Scan(&q.now, &q.freshness))
 }
 func (q *req) authenticate() {
 	token := q.r.Header.Get("Authorization")

@@ -1559,6 +1559,8 @@ const liveValue=x=>x==null||x===''?'Unknown':String(x)
 const liveWhen=t=>t?new Intl.DateTimeFormat('en-IN',{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',timeZone:'Asia/Kolkata'}).format(new Date(t)):'Unknown'
 Object.assign(headNames,{live:'Connected works',liveWork:'Work file'})
 Object.assign(dict,{
+ 'Provisional value':'தற்காலிக மதிப்பு','Not confirmed':'உறுதிசெய்யப்படவில்லை',
+ 'The source feed is unavailable. Provisional values come from the last good snapshot. Confirmed bills and approvals are blocked until the register is revalidated.':'மூலத் தரவு கிடைக்கவில்லை. கடைசியாகச் சரிபார்க்கப்பட்ட நகலிலிருந்து தற்காலிக மதிப்புகள் வருகின்றன. தரவு மீண்டும் சரிபார்க்கப்படும் வரை உறுதிசெய்யப்பட்ட பில்களும் ஒப்புதல்களும் தடுக்கப்படும்.',
  'Username':'பயனர் பெயர்','Password':'கடவுச்சொல்','Authenticator code':'அங்கீகார குறியீடு',
  'Connected works':'இணைக்கப்பட்ட பணிகள்','Connect':'இணை','Refresh':'புதுப்பி','Try again':'மீண்டும் முயற்சி',
  'Load more':'மேலும் ஏற்று','Disconnect':'துண்டி','Read only':'படிக்க மட்டும்','Potential gross':'சாத்தியமான மொத்தம்',
@@ -1683,13 +1685,15 @@ function liveHome(){
  if(live.state==='error')return title(tr('Connected works'))+message(esc(live.error.text),'info')+`<div class="chips">${btn('liveRefresh',tr('Try again'),'on')}${btn('liveConnect',tr('Connect'),'')}</div>`
  const d=live.dash
  const sources=(d.sources||[]).map(s=>liveMetric(liveValue(s.source),liveValue(s.state),`Complete through ${liveWhen(s.completeThrough)}`)).join('')
+ const degraded=(d.sources||[]).some(s=>s.state==='degraded')
  const notCurrent=(d.sources||[]).some(s=>s.state!=='current')
  return title(tr('Connected works'),`Totals as of ${esc(liveWhen(d.asOf))}`)+liveBanner()+
   panel(liveMetric('Works',liveValue(d.works))+liveMetric('Eligible unbilled',liveValue(d.eligibleUnbilled),liveMoney(d.unbilledPaise))+
+   liveMetric(tr('Provisional value'),liveValue(d.provisionalWorks),liveMoney(d.provisionalUnbilledPaise)+' · '+tr('Not confirmed'))+
    liveMetric('Delayed works',liveValue(d.delayedWorks),'Distinct works, counted once')+liveMetric('Overdue tasks',liveValue(d.overdueTasks))+
    liveMetric('Overdue claims',liveValue(d.overdueClaims))+liveMetric('Pending claims',liveValue(d.pendingClaims))+
    liveMetric('Uncertain works',liveValue(d.uncertainWorks),'Blocked until source checks pass')+liveMetric('Outstanding to payees',liveMoney(d.outstandingPaise)))+
-  (notCurrent?message('A source is not current. Eligibility is suppressed for affected works until it is refreshed.','info'):'')+
+  (degraded?message(tr('The source feed is unavailable. Provisional values come from the last good snapshot. Confirmed bills and approvals are blocked until the register is revalidated.'),'info'):notCurrent?message('A source is not current. Eligibility is suppressed for affected works until it is refreshed.','info'):'')+
   panel(`<h3>${tr('Source')}</h3>`+(sources||'<small>No source status reported.</small>'))+
   `<h3>${tr('Works')}</h3>`+
   (live.works.length?live.works.map(liveWorkRow).join(''):empty('No works are visible to this identity.'))+

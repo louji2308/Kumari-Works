@@ -97,14 +97,21 @@ func (a *App) load(ctx context.Context) ([]byte, error) {
 	}
 	return os.ReadFile(a.SourceFile)
 }
+
+// requireAuthoritative stops reservations, submissions and approvals while the register cannot be
+// revalidated (degraded, conflicted or missing). Cancel and reject remain available.
+func (q *req) requireAuthoritative() {
+	require(q.str("select status from sources where code='register'") == "current", "Source revalidation required before this step")
+}
 func (q *req) sourceID() string { return q.str("select id::text from sources where code='register'") }
 func (q *req) apply(raw []byte, artifact string) M {
 	input(len(raw) <= 8<<20, "Source too large")
 	data := parseCSV(raw)
 	source := q.sourceID()
 	batch := q.str("insert into batches(source_id,artifact_id,checksum,state) values($1,nullif($2,'')::uuid,$3,'committed') on conflict(source_id,checksum) do update set state='committed' returning id::text", source, artifact, hash(raw))
-	recovering := q.str("select status from sources where code='register'") == "conflict"
-	q.exec("update sources set status='current' where code='register'")
+	// Any state other than current, including degraded and conflict, is re-evaluated once a valid snapshot is applied.
+	recovering := q.str("select status from sources where code='register'") != "current"
+	q.exec("update sources set status='current',last_error_code=null,degraded_since=null where code='register'")
 	var changed int
 	for _, x := range data {
 		code := get(x, "code")
@@ -198,8 +205,19 @@ func (q *req) calculate(w string) M {
 			}
 		}
 	}
-	if q.str("select status from sources where code='register'") == "conflict" || !x["registerComplete"].(bool) || q.now.Sub(at) > 48*time.Hour {
-		add("uncertain", "Register incomplete or older than 48 hours", "Refresh source")
+	// Three separate tests. A conflict or incomplete register suppresses eligibility at once, whatever the age.
+	// A watermark older than the freshness limit suppresses current eligibility but keeps history.
+	// A degraded feed with a watermark inside the limit gives provisional eligibility, labelled as such.
+	status := q.str("select status from sources where code='register'")
+	fresh := q.now.Sub(at) <= time.Duration(q.freshness)*time.Hour
+	provisional := false
+	switch {
+	case status == "conflict" || !x["registerComplete"].(bool) || (status != "current" && status != "degraded"):
+		add("uncertain", "Register conflict or incomplete", "Refresh source")
+	case !fresh:
+		add("uncertain", "Source watermark is older than the freshness limit", "Refresh source")
+	case status == "degraded":
+		provisional = true
 	}
 	if !has([]string{"running", "single", "milestone"}, basis) {
 		add("unsupported", "Basis needs an approved evaluator", "Review agreement")
@@ -234,15 +252,17 @@ func (q *req) calculate(w string) M {
 		state = get(blockers[0], "code")
 		action = get(blockers[0], "action")
 		free = decimal.Zero
+	} else if provisional {
+		state, action = "eligible_provisional", "Wait for source revalidation"
 	}
 	rate := num(x["ratePaise"])
 	value := gross(free, rate)
-	digest := hash(bytesOf([]any{sn, state, blockers, checked, qc, rule}))
+	digest := hash(bytesOf([]any{sn, state, blockers, checked, qc, rule, provisional}))
 	line := M{"workId": w, "lotId": sn["lot"], "itemId": sn["item"], "unit": x["unit"], "verifiedQty": measured.String(), "coveredQty": prior.String(), "reservedQty": reserved.String(), "freeQty": free.String(), "ratePaise": rate, "grossPaise": value}
 	if !checked {
 		line["verifiedQty"] = "0"
 	}
-	result := M{"workId": w, "scopeKey": w, "billType": bill, "state": state, "blockers": blockers, "lines": []M{line}, "nextAction": action, "grossPaise": value, "references": []any{ref}, "inputHash": digest}
+	result := M{"workId": w, "scopeKey": w, "billType": bill, "state": state, "blockers": blockers, "lines": []M{line}, "nextAction": action, "grossPaise": value, "references": []any{ref}, "inputHash": digest, "provisional": provisional}
 	if rule != nil {
 		result["ruleId"] = rule["id"]
 	}
@@ -263,7 +283,7 @@ func (q *req) evaluate(w string) M {
 	result["evaluatedAt"] = q.now
 	q.exec("insert into decisions(id,work_id,scope_key,input_hash,evaluated_at,result) values($1,$2,$3,$4,$5,$6)", result["id"], w, w, h, q.now, result)
 	state := get(result, "state")
-	stage := map[string]string{"eligible_unbilled": "draft", "measurement_pending": "measure", "verification_pending": "check", "evidence_missing": "quality", "revision_required": "change", "uncertain": "sync", "disputed": "change", "unsupported": "change"}[state]
+	stage := map[string]string{"eligible_unbilled": "draft", "eligible_provisional": "sync", "measurement_pending": "measure", "verification_pending": "check", "evidence_missing": "quality", "revision_required": "change", "uncertain": "sync", "disputed": "change", "unsupported": "change"}[state]
 	if state == "disputed" {
 		q.exec("insert into conflicts(work_id,field_key,refs) select $1,'scope_or_qc',$2 where not exists(select from conflicts where work_id=$1 and resolution is null)", w, result["references"])
 	}
