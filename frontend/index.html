@@ -1200,14 +1200,14 @@ function render(scroll=0){
  const rr=scoped(),id=view.id,tab=['register','detail','gaps','rules','live','liveWork'].includes(id)?'register':id==='simulate'?'visits':['forecast','money','brief','history'].includes(id)?'review':id
  const unseen=alerts(rr).some(a=>!data.seen.includes(a.key))
  // Connected screens show no demo alerts or block choice, so no fixture data can be changed from them.
- const connected=['live','liveWork','liveTasks','liveClaim'].includes(id)
+ const connected=['live','liveWork','liveTasks','liveClaim','liveImports','liveImport'].includes(id)
  $('.display').classList.toggle('tamil',data.locale==='ta')
  $('#bar').innerHTML=(stack.length?ib('back','back','Back'):ib('user','profile','Profile','avatar'))+
  (connected?`<div class="brand static"><strong>${tr(headNames[id])}</strong><small>${tr('Read only')}</small></div>`:btn('scope',`<strong>${tr(headNames[id])}</strong><small>${scopeName()} ${icon('down',13)}</small>`,'brand','Choose block, '+scopeName()))+
  (connected?'':ib('bell','alerts','Notifications',unseen?'unread':''))+ib('menu','menu','Menu')
  $('#dock').innerHTML=[['home','home','Home'],['register','works','Works'],['visits','visits','Visits'],['review','review','Review']].map(([key,i,name])=>btn('root:'+key,icon(i,21)+tr(name),tab===key?'on':'',name)).join('')
  page.className=id
- const renderers={forecast,home,register,detail,gaps,visits,simulate,review,tasks,money,history,brief,sync,rules,handover,live:()=>liveHome(),liveWork:()=>liveWorkView(),liveTasks:()=>liveTasksView(),liveClaim:()=>liveClaimView()}
+ const renderers={forecast,home,register,detail,gaps,visits,simulate,review,tasks,money,history,brief,sync,rules,handover,live:()=>liveHome(),liveWork:()=>liveWorkView(),liveTasks:()=>liveTasksView(),liveClaim:()=>liveClaimView(),liveImports:()=>liveImportsView(),liveImport:()=>liveImportView()}
  page.innerHTML=(transient?message('Browser storage unavailable. Changes last for this session only.'):'')+renderers[id](rr)
  page.scrollTop=scroll||0
  const current=$('.chips .on');if(current)current.parentElement.scrollLeft=Math.max(0,current.offsetLeft-50)
@@ -1443,6 +1443,12 @@ function click(a){
  case 'liveUpload':return liveUploadSheet()
  case 'liveEvAccept':return liveEvReview(arg,true)
  case 'liveEvReject':return liveEvReview(arg,false)
+ case 'liveImports':return go('liveImports')
+ case 'liveImportStage':return liveImportStageSheet()
+ case 'liveImportOpen':return liveImportOpenFromField()
+ case 'liveImport':go('liveImport',{batch:arg});return liveLoadImport(arg)
+ case 'liveImportRefresh':return liveLoadImport(view.batch)
+ case 'liveImportCommit':return liveImportCommitSheet()
  case 'liveMeasure':return liveMeasureSheet()
  case 'liveMeasAccept':return liveMeasCheck(arg,true)
  case 'liveMeasReject':return liveMeasCheck(arg,false)
@@ -1577,7 +1583,7 @@ const liveValue=x=>x==null||x===''?'Unknown':String(x)
 const liveStates={eligible_unbilled:'Eligible, not yet billed',eligible_provisional:'Provisional, not confirmed',uncertain:'Source check needed',disputed:'Disputed',unsupported:'Basis not supported',not_due:'Not due yet',measurement_pending:'Measurement pending',verification_pending:'Local check pending',evidence_missing:'Evidence missing',revision_required:'Revision needed',reserved:'Reserved in a draft',covered:'Already billed'}
 const liveStateLabel=s=>Object.hasOwn(liveStates,s)?liveStates[s]:liveValue(s)
 const liveWhen=t=>t?new Intl.DateTimeFormat('en-IN',{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',timeZone:'Asia/Kolkata'}).format(new Date(t)):'Unknown'
-Object.assign(headNames,{live:'Connected works',liveWork:'Work file',liveTasks:'My tasks',liveClaim:'Claim'})
+Object.assign(headNames,{live:'Connected works',liveWork:'Work file',liveTasks:'My tasks',liveClaim:'Claim',liveImports:'Imports',liveImport:'Import batch'})
 Object.assign(dict,{
  'Provisional value':'தற்காலிக மதிப்பு','Not confirmed':'உறுதிசெய்யப்படவில்லை',
  'The source feed is unavailable. Provisional values come from the last good snapshot. Confirmed bills and approvals are blocked until the register is revalidated.':'மூலத் தரவு கிடைக்கவில்லை. கடைசியாகச் சரிபார்க்கப்பட்ட நகலிலிருந்து தற்காலிக மதிப்புகள் வருகின்றன. தரவு மீண்டும் சரிபார்க்கப்படும் வரை உறுதிசெய்யப்பட்ட பில்களும் ஒப்புதல்களும் தடுக்கப்படும்.',
@@ -1715,7 +1721,7 @@ function liveHome(){
  const sources=(d.sources||[]).map(s=>liveMetric(liveValue(s.source),liveValue(s.state),`Complete through ${liveWhen(s.completeThrough)}`)).join('')
  const degraded=(d.sources||[]).some(s=>s.state==='degraded')
  const notCurrent=(d.sources||[]).some(s=>s.state!=='current')
- return title(tr('Connected works'),`Totals as of ${esc(liveWhen(d.asOf))}`)+liveBanner()+`<div class="chips">${btn('liveTasks','My tasks','')}</div>`+
+ return title(tr('Connected works'),`Totals as of ${esc(liveWhen(d.asOf))}`)+liveBanner()+`<div class="chips">${btn('liveTasks','My tasks','')}${btn('liveImports','Imports','')}</div>`+
   panel(liveMetric('Works',liveValue(d.works))+liveMetric('Eligible unbilled',liveValue(d.eligibleUnbilled),liveMoney(d.unbilledPaise))+
    liveMetric(tr('Provisional value'),liveValue(d.provisionalWorks),liveMoney(d.provisionalUnbilledPaise)+' · '+tr('Not confirmed'))+
    liveMetric('Delayed works',liveValue(d.delayedWorks),'Distinct works, counted once')+liveMetric('Overdue tasks',liveValue(d.overdueTasks))+
@@ -2063,6 +2069,91 @@ function liveMeasCheck(id,accept){
   const reload=async()=>{await liveFetchWork(live.detail.id);return live.detail?.measurements?.find(x=>x.id===id)??null}
   return liveCommit('measurements/'+encodeURIComponent(id)+'/check',{accept,reason,evidenceIds:ev},m.version,{before:m,keys:['state'],reload})
  })
+}
+// Imports (kw.csv.v1). The stager uploads and stages; a different officer with publish rights commits by
+// giving the batch checksum. The server enforces the publisher rule; the screen hides the wrong button.
+let liveBatches=[] // batch IDs staged in this page, so they can be reopened without typing
+function liveImportsView(){
+ const head=title('Imports','Stage a synthetic kw.csv.v1 file, then a different officer publishes it')+liveBanner()
+ return head+(liveCan('ingest')&&liveCan('upload')?`<div class="chips">${btn('liveImportStage','Stage a CSV','on')}</div>`:message('This identity cannot stage imports.','info'))+
+  `<h3>Open a batch</h3><label class="field">Batch ID<input id="batchId" autocomplete="off" spellcheck="false"></label>`+
+  `<div class="chips">${btn('liveImportOpen','Open','')}</div>`+
+  `<h3>Staged in this page</h3>`+(liveBatches.length?liveBatches.map(b=>btn('liveImport:'+b,`<small>${esc(b)}</small>`,'row')).join(''):empty('No batches staged in this page.'))
+}
+function liveImportOpenFromField(){
+ const id=val('batchId').toLowerCase()
+ if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id))return err('Enter a batch ID (a UUID)')
+ go('liveImport',{batch:id});return liveLoadImport(id)
+}
+async function liveImportStageSheet(){
+ let sources=[]
+ try{sources=await (await liveKw()).request('sources')}catch(e){return toast(liveFailed(e).text)}
+ const opts=sources.map(s=>`<option value="${esc(s.sourceId)}">${esc(liveValue(s.source))} · ${esc(liveValue(s.state))}</option>`).join('')
+ if(!opts)return err('No source is configured on this server.')
+ ask('Stage a CSV',message('Use a synthetic CSV only. Staging checks the file and stores the rows as a preview. Nothing is published yet.','info')+
+  `<label class="field">Source<select id="imSource">${opts}</select></label>`+
+  `<label class="field">File (CSV, UTF-8)<input type="file" id="imFile" accept=".csv,text/csv"></label>`,
+  'Stage',()=>liveDoStage())
+}
+async function liveDoStage(){
+ const f=$('#imFile')?.files?.[0],sourceId=val('imSource')
+ if(!f)return err('Choose a CSV file')
+ const buf=await f.arrayBuffer()
+ const sha=[...new Uint8Array(await crypto.subtle.digest('SHA-256',buf))].map(b=>b.toString(16).padStart(2,'0')).join('')
+ const r=await liveWrite('artifacts',{kind:'import',fileName:f.name.slice(0,200),mime:'text/csv',bytes:f.size,sha256:sha},undefined)
+ if(!r.ok)return err(r.text)
+ const art=r.data,keys=new Map()
+ try{
+  await (await liveKw()).upload(art.id,new Blob([buf],{type:'text/csv'}),async(id,offset)=>{
+   if(!keys.has(offset))keys.set(offset,crypto.randomUUID())
+   return keys.get(offset)
+  })
+ }catch(e){return err(liveFailed(e).text)}
+ const s=await liveWrite('imports',{sourceId,artifactId:art.id,mappingVersion:'kw.csv.v1',format:'csv'},undefined)
+ if(!s.ok)return err(s.text)
+ const job=s.data
+ if(job.state!=='succeeded'||!job.resourceIds?.length)return err(`The staging job is ${liveValue(job.state)}${job.errorCode?': '+job.errorCode:''}.`)
+ const id=job.resourceIds[0]
+ if(!liveBatches.includes(id))liveBatches=[id,...liveBatches].slice(0,20)
+ closeSheet();go('liveImport',{batch:id});await liveLoadImport(id);toast('Staged. Review the issues before publishing.')
+}
+async function liveLoadImport(id){
+ live.imp={id,state:'loading'}
+ if(view.id==='liveImport')redraw()
+ try{
+  const kw=await liveKw(),p='imports/'+encodeURIComponent(id)
+  const [batch,issues]=await Promise.all([kw.request(p),kw.request(p+'/issues?limit=100')])
+  live.imp={id,state:'ok',batch,issues:issues.items,nextCursor:issues.nextCursor??null}
+ }catch(e){live.imp={id,state:'error',error:liveFailed(e)}}
+ if(view.id==='liveImport'&&view.batch===id)redraw()
+}
+function liveImportView(){
+ const m=live.imp
+ if(!m||m.id!==view.batch||m.state==='loading')return title('Import batch')+message('Loading from the API…','info')
+ if(m.state==='error')return title('Import batch')+message(esc(m.error.text),'info')+`<div class="chips">${btn('liveImportRefresh',tr('Try again'),'on')}</div>`
+ const b=m.batch
+ const canPublish=b.state==='preview'&&liveCan('publish')
+ return title('Import batch',`${esc(liveValue(b.source))} · ${esc(liveValue(b.state))}`)+liveBanner()+
+  panel(liveMetric('Valid rows',liveValue(b.validRows))+liveMetric('Invalid rows',liveValue(b.invalidRows))+liveMetric('Version',liveValue(b.version))+
+   `<div class="between"><span>Checksum</span><small style="word-break:break-all;user-select:all">${esc(liveValue(b.checksum))}</small></div>`)+
+  (b.state==='committed'?message('Published. Repeating the same file changes nothing.','info'):'')+
+  (b.state==='preview'&&!liveCan('publish')?message('A different officer with publish rights must commit this batch. The officer who staged it cannot.','info'):'')+
+  `<h3>Issues</h3>`+(m.issues.length?m.issues.map(i=>message(`<strong>Row ${esc(i.row)} · ${esc(liveValue(i.column))}</strong><br>${esc(liveValue(i.message))}<br><small>${esc(liveValue(i.code))}</small>`,'flag')).join(''):empty('No issues in this batch.'))+
+  (canPublish?`<div class="chips">${btn('liveImportCommit','Publish this batch','on')}</div>`:'')+
+  `<small>Batch ${esc(b.id)} · version ${esc(b.version)}</small>`
+}
+function liveImportCommitSheet(){
+ const b=live.imp?.batch
+ if(!b||b.state!=='preview')return
+ ask('Publish batch',message('Type the checksum shown on this screen to confirm you have checked the preview. The server compares it with the staged file.','info')+
+  `<label class="field">Checksum<input id="imCheck" autocomplete="off" spellcheck="false"></label>`,'Publish',()=>liveDoCommit(b))
+}
+async function liveDoCommit(b){
+ const typed=val('imCheck').toLowerCase()
+ if(typed!==b.checksum)return err('The checksum does not match this batch')
+ const path='imports/'+encodeURIComponent(b.id)+'/commit'
+ const before=b,keys=['state','validRows','invalidRows']
+ await liveCommit(path,{checksum:b.checksum},b.version,{before,keys,reload:async()=>{await liveLoadImport(b.id);return live.imp?.batch??null}})
 }
 function liveTasksView(){
  const q=live.queue||{state:'idle'}
