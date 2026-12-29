@@ -254,8 +254,10 @@ input[type=checkbox]:checked{background:#734b3b;border-color:#734b3b}input[type=
 @media(max-height:790px) and (max-width:535px){.hero{--hero-h:366px}.cape{height:171px}.balance{--balance-top:96px}.amount{font-size:57px}.metrics{bottom:-12px}.hero+.sect{margin-top:29px}.home .row{padding:13px 0;min-height:68px}#dock button{height:49px}}
 @media(prefers-reduced-motion:no-preference){.card,.forecast,.soft,.group,.timeline,.panel{animation:arrive .25s ease-out} @keyframes arrive{from{opacity:.68;transform:translateY(4px)}to{opacity:1;transform:none}}}
 
-/* On a handset, the actual display and OS supply the frame and system UI. */
-@media (max-width:640px), (pointer:coarse) and (max-width:1024px) and (max-height:600px) {
+/* Only a desktop browser with a fine mouse pointer and a wide window shows the phone frame.
+   Every other environment (phone, tablet, Android WebView in the APK, narrow windows) is full screen
+   and uses the device's own status bar, notch and gesture area through the safe-area insets. */
+@media not all and (min-width:700px) and (hover:hover) and (pointer:fine) {
  .stage{height:100dvh}
  .device{
    --top:env(safe-area-inset-top,0px);
