@@ -163,7 +163,7 @@ func (q *req) apply(raw []byte, artifact string) M {
 	input(len(raw) <= 8<<20, "Source too large")
 	data := parseCSV(raw)
 	source := q.sourceID()
-	batch := q.str("insert into batches(source_id,artifact_id,checksum,state) values($1,nullif($2,'')::uuid,$3,'committed') on conflict(source_id,checksum) do update set state='committed' returning id::text", source, artifact, hash(raw))
+	batch := q.str("insert into batches(source_id,artifact_id,checksum,state,summary) values($1,nullif($2,'')::uuid,$3,'committed',$4) on conflict(source_id,checksum) do update set state='committed',summary=coalesce(batches.summary,excluded.summary) returning id::text", source, artifact, hash(raw), M{"rows": len(data)})
 	// Any state other than current, including degraded and conflict, is re-evaluated once a valid snapshot is applied.
 	recovering := q.str("select status from sources where code='register'") != "current"
 	q.exec("update sources set status='current',last_error_code=null,degraded_since=null where code='register'")
@@ -367,7 +367,7 @@ func (q *req) sourceCommand() any {
 		input(b["sourceId"] == q.sourceID() && b["mappingVersion"] == "kw.csv.v1" && b["format"] == "csv", "Expected kw.csv.v1 and csv")
 		buf := q.content(get(b, "artifactId"))
 		rows := parseCSV(buf)
-		id := q.str("insert into batches(source_id,artifact_id,checksum,state,summary) values($1,$2,$3,'preview',$4) on conflict(source_id,checksum) do update set checksum=excluded.checksum returning id::text", b["sourceId"], b["artifactId"], hash(buf), M{"rows": len(rows), "creator": q.user})
+		id := q.str("insert into batches(source_id,artifact_id,checksum,state,summary) values($1,$2,$3,'preview',$4) on conflict(source_id,checksum) do update set artifact_id=coalesce(batches.artifact_id,excluded.artifact_id) returning id::text", b["sourceId"], b["artifactId"], hash(buf), M{"rows": len(rows), "creator": q.user})
 		return q.job("preview", []string{id})
 	}
 	m := q.one("select jsonb_build_object('version',version,'checksum',checksum,'artifact',artifact_id,'state',state,'creator',summary->>'creator') from batches where id=$1", q.id)
