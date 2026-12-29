@@ -138,6 +138,11 @@ assert call(cp+'settlement','acc')['outstandingPaise']==5000000
 assert call('dashboard')['unbilledPaise']==12500000
 call(cp+'transactions');call('payments/unmatched','acc');call('payments')
 print('PASS credits, reversal and preserved coverage')
+if os.environ.get('KW_BROWSER'):
+    from district import district
+    district(tokens, c)
+    assert call(cp+'settlement','acc')['outstandingPaise']==5000000
+    assert call('dashboard')['unbilledPaise']==12500000
 checks=call('tasks?stage=check')['items']
 plan=post('visits/preview','aee',dict(taskIds=[t['id'] for t in checks],assignmentIds=[ass('aee')],availability=dict(start=now(1),end=now(2)),unavailableWorkIds=[],depotRef='office',hypotheticalReportIds=[]))
 assert len(plan['visits'])==2
