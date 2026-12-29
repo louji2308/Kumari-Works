@@ -97,14 +97,54 @@ func (a *App) load(ctx context.Context) ([]byte, error) {
 	}
 	return os.ReadFile(a.SourceFile)
 }
+
+// scopeFingerprint is what a local verification is bound to. A revision that leaves these fields unchanged keeps the checks valid.
+func scopeFingerprint(x M) string {
+	return hash(bytesOf([]any{x["code"], x["block"], x["scheme"], x["agreement"], x["unit"], x["capQty"], x["basis"]}))
+}
+
+// evidenceDigest changes when a bound evidence record is revised or changes state.
+func (q *req) evidenceDigest(ids []string) string {
+	return hash(bytesOf(q.all(`select jsonb_build_object('id',id,'revision',revision,'state',state) from evidence where id = any($1::uuid[]) order by id`, ids)))
+}
+
+// verifiedNow reports whether the latest decision for a measurement (or for every measurement of the work when
+// measurement is empty) is 'verified' and still matches the register: scope, unit, quantity and evidence.
+func (q *req) verifiedNow(w string, x M, measured decimal.Decimal, measurement string) bool {
+	fp := scopeFingerprint(x)
+	for _, v := range q.all(`select distinct on (measurement_id) jsonb_build_object('decision',decision,'qty',verified_qty::text,'fp',scope_fingerprint,'unit',unit,'digest',evidence_digest,'ids',to_jsonb(evidence_ids)) from verifications where work_id=$1 and ($2='' or measurement_id::text=$2) order by measurement_id,seq desc`, w, measurement) {
+		if get(v, "decision") != "verified" || get(v, "fp") != fp || get(v, "unit") != get(x, "unit") || !d(get(v, "qty")).Equal(measured) {
+			continue
+		}
+		ids := []string{}
+		for _, id := range list(v["ids"]) {
+			ids = append(ids, fmt.Sprint(id))
+		}
+		if q.evidenceDigest(ids) == get(v, "digest") {
+			return true
+		}
+	}
+	return false
+}
+
+func (q *req) hasVerification(w string) bool {
+	return q.str("select exists(select from verifications where work_id=$1)::text", w) == "true"
+}
+
+// requireAuthoritative stops reservations, submissions and approvals while the register cannot be
+// revalidated (degraded, conflicted or missing). Cancel and reject remain available.
+func (q *req) requireAuthoritative() {
+	require(q.str("select status from sources where code='register'") == "current", "Source revalidation required before this step")
+}
 func (q *req) sourceID() string { return q.str("select id::text from sources where code='register'") }
 func (q *req) apply(raw []byte, artifact string) M {
 	input(len(raw) <= 8<<20, "Source too large")
 	data := parseCSV(raw)
 	source := q.sourceID()
 	batch := q.str("insert into batches(source_id,artifact_id,checksum,state) values($1,nullif($2,'')::uuid,$3,'committed') on conflict(source_id,checksum) do update set state='committed' returning id::text", source, artifact, hash(raw))
-	recovering := q.str("select status from sources where code='register'") == "conflict"
-	q.exec("update sources set status='current' where code='register'")
+	// Any state other than current, including degraded and conflict, is re-evaluated once a valid snapshot is applied.
+	recovering := q.str("select status from sources where code='register'") != "current"
+	q.exec("update sources set status='current',last_error_code=null,degraded_since=null where code='register'")
 	var changed int
 	for _, x := range data {
 		code := get(x, "code")
@@ -166,7 +206,11 @@ func (q *req) calculate(w string) M {
 		bill = "final"
 	}
 	measured := d(x["measuredQty"])
-	checked := x["checked"] == true
+	// The local verification overlay decides. The register flag counts only while the work has no local history.
+	checked := q.verifiedNow(w, x, measured, "")
+	if !checked && x["checked"] == true && !q.hasVerification(w) {
+		checked = true
+	}
 
 	qc := x["qc"]
 	if qc == "missing" && q.str("select count(*)::text from evidence where work_id=$1 and kind='qc' and state='accepted' and claim_id is null", w) != "0" {
@@ -198,8 +242,19 @@ func (q *req) calculate(w string) M {
 			}
 		}
 	}
-	if q.str("select status from sources where code='register'") == "conflict" || !x["registerComplete"].(bool) || q.now.Sub(at) > 48*time.Hour {
-		add("uncertain", "Register incomplete or older than 48 hours", "Refresh source")
+	// Three separate tests. A conflict or incomplete register suppresses eligibility at once, whatever the age.
+	// A watermark older than the freshness limit suppresses current eligibility but keeps history.
+	// A degraded feed with a watermark inside the limit gives provisional eligibility, labelled as such.
+	status := q.str("select status from sources where code='register'")
+	fresh := q.now.Sub(at) <= time.Duration(q.freshness)*time.Hour
+	provisional := false
+	switch {
+	case status == "conflict" || !x["registerComplete"].(bool) || (status != "current" && status != "degraded"):
+		add("uncertain", "Register conflict or incomplete", "Refresh source")
+	case !fresh:
+		add("uncertain", "Source watermark is older than the freshness limit", "Refresh source")
+	case status == "degraded":
+		provisional = true
 	}
 	if !has([]string{"running", "single", "milestone"}, basis) {
 		add("unsupported", "Basis needs an approved evaluator", "Review agreement")
@@ -216,7 +271,11 @@ func (q *req) calculate(w string) M {
 		add("measurement_pending", "No measured quantity", "Record measurement")
 	} else {
 		if !checked {
-			add("verification_pending", "Independent check required", "Verify measurement")
+			reason := "Independent check required"
+			if q.hasVerification(w) {
+				reason = "Local check required again: quantity, scope, unit or evidence changed, or the last check was rejected"
+			}
+			add("verification_pending", reason, "Verify measurement")
 		}
 		if qc == "missing" {
 			add("evidence_missing", "QC report required", "Obtain QC report")
@@ -234,15 +293,17 @@ func (q *req) calculate(w string) M {
 		state = get(blockers[0], "code")
 		action = get(blockers[0], "action")
 		free = decimal.Zero
+	} else if provisional {
+		state, action = "eligible_provisional", "Wait for source revalidation"
 	}
 	rate := num(x["ratePaise"])
 	value := gross(free, rate)
-	digest := hash(bytesOf([]any{sn, state, blockers, checked, qc, rule}))
+	digest := hash(bytesOf([]any{sn, state, blockers, checked, qc, rule, provisional}))
 	line := M{"workId": w, "lotId": sn["lot"], "itemId": sn["item"], "unit": x["unit"], "verifiedQty": measured.String(), "coveredQty": prior.String(), "reservedQty": reserved.String(), "freeQty": free.String(), "ratePaise": rate, "grossPaise": value}
 	if !checked {
 		line["verifiedQty"] = "0"
 	}
-	result := M{"workId": w, "scopeKey": w, "billType": bill, "state": state, "blockers": blockers, "lines": []M{line}, "nextAction": action, "grossPaise": value, "references": []any{ref}, "inputHash": digest}
+	result := M{"workId": w, "scopeKey": w, "billType": bill, "state": state, "blockers": blockers, "lines": []M{line}, "nextAction": action, "grossPaise": value, "references": []any{ref}, "inputHash": digest, "provisional": provisional}
 	if rule != nil {
 		result["ruleId"] = rule["id"]
 	}
@@ -263,7 +324,7 @@ func (q *req) evaluate(w string) M {
 	result["evaluatedAt"] = q.now
 	q.exec("insert into decisions(id,work_id,scope_key,input_hash,evaluated_at,result) values($1,$2,$3,$4,$5,$6)", result["id"], w, w, h, q.now, result)
 	state := get(result, "state")
-	stage := map[string]string{"eligible_unbilled": "draft", "measurement_pending": "measure", "verification_pending": "check", "evidence_missing": "quality", "revision_required": "change", "uncertain": "sync", "disputed": "change", "unsupported": "change"}[state]
+	stage := map[string]string{"eligible_unbilled": "draft", "eligible_provisional": "sync", "measurement_pending": "measure", "verification_pending": "check", "evidence_missing": "quality", "revision_required": "change", "uncertain": "sync", "disputed": "change", "unsupported": "change"}[state]
 	if state == "disputed" {
 		q.exec("insert into conflicts(work_id,field_key,refs) select $1,'scope_or_qc',$2 where not exists(select from conflicts where work_id=$1 and resolution is null)", w, result["references"])
 	}

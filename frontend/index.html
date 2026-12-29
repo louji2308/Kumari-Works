@@ -254,8 +254,10 @@ input[type=checkbox]:checked{background:#734b3b;border-color:#734b3b}input[type=
 @media(max-height:790px) and (max-width:535px){.hero{--hero-h:366px}.cape{height:171px}.balance{--balance-top:96px}.amount{font-size:57px}.metrics{bottom:-12px}.hero+.sect{margin-top:29px}.home .row{padding:13px 0;min-height:68px}#dock button{height:49px}}
 @media(prefers-reduced-motion:no-preference){.card,.forecast,.soft,.group,.timeline,.panel{animation:arrive .25s ease-out} @keyframes arrive{from{opacity:.68;transform:translateY(4px)}to{opacity:1;transform:none}}}
 
-/* On a handset, the actual display and OS supply the frame and system UI. */
-@media (max-width:640px), (pointer:coarse) and (max-width:1024px) and (max-height:600px) {
+/* Only a desktop browser with a fine mouse pointer and a wide window shows the phone frame.
+   Every other environment (phone, tablet, Android WebView in the APK, narrow windows) is full screen
+   and uses the device's own status bar, notch and gesture area through the safe-area insets. */
+@media not all and (min-width:700px) and (hover:hover) and (pointer:fine) {
  .stage{height:100dvh}
  .device{
    --top:env(safe-area-inset-top,0px);
@@ -1194,7 +1196,7 @@ function toast(s){clearTimeout(toastTimer);$('#toast').textContent=s;$('#toast')
 function redraw(s){render(page.scrollTop);if(s)toast(s)}
 function render(scroll=0){
  closeSheet()
- const rr=scoped(),id=view.id,tab=['register','detail','gaps','rules'].includes(id)?'register':id==='simulate'?'visits':['forecast','money','brief','history'].includes(id)?'review':id
+ const rr=scoped(),id=view.id,tab=['register','detail','gaps','rules','live','liveWork'].includes(id)?'register':id==='simulate'?'visits':['forecast','money','brief','history'].includes(id)?'review':id
  const unseen=alerts(rr).some(a=>!data.seen.includes(a.key))
  $('.display').classList.toggle('tamil',data.locale==='ta')
  $('#bar').innerHTML=(stack.length?ib('back','back','Back'):ib('user','profile','Profile','avatar'))+
@@ -1202,7 +1204,7 @@ function render(scroll=0){
  ib('bell','alerts','Notifications',unseen?'unread':'')+ib('menu','menu','Menu')
  $('#dock').innerHTML=[['home','home','Home'],['register','works','Works'],['visits','visits','Visits'],['review','review','Review']].map(([key,i,name])=>btn('root:'+key,icon(i,21)+tr(name),tab===key?'on':'',name)).join('')
  page.className=id
- const renderers={forecast,home,register,detail,gaps,visits,simulate,review,tasks,money,history,brief,sync,rules,handover}
+ const renderers={forecast,home,register,detail,gaps,visits,simulate,review,tasks,money,history,brief,sync,rules,handover,live:()=>liveHome(),liveWork:()=>liveWorkView()}
  page.innerHTML=(transient?message('Browser storage unavailable. Changes last for this session only.'):'')+renderers[id](rr)
  page.scrollTop=scroll||0
  const current=$('.chips .on');if(current)current.parentElement.scrollLeft=Math.max(0,current.offsetLeft-50)
@@ -1411,7 +1413,7 @@ function transactions(w){
  sheet('Credit history',`<p>${w.name}</p>`+panel(pairs([['Net approved',currency(w.amt)],['Credit matched',currency(paid(w))],['Outstanding',currency(openAmt(w))]]))+w.tx.map((t,i)=>panel(`<div class="between"><strong>${esc(t.ref)}</strong>${tag(currency(t.amount),t.amount<0?'rose':'moss')}</div><small>${dformat(t.at,true)} ${t.original?'· Reverses '+esc(t.original):''}</small>`+(t.amount>0&&remaining(w,t)>0?action('reverse:'+i,'Record reversal',true):''))).join('')+message('These sample entries do not move money.'))
 }
 function menu(){
- sheet(tr('Menu'),group((scoped().find(roadCase)?proofLink(scoped().find(roadCase)):'')+row('todo',tr('My tasks'),tr(data.role),'tasks')+row('scan',tr('Unbilled works'),'Verify eligibility and missing drafts','gaps')+row('nodes','Intervention planner','Group compatible field checks','simulate')+row('pulse','Delay forecast','Compare interventions over 24–72 hours','forecast')+row('cash','Payment follow-up','Verify approved balances','money')+row('note','Meeting notes','Review decisions and commitments','brief')+row('history','Activity log','View custody and changes','history')+row('user','Shift handover','Open cases for the next officer','handover')+row('refresh','Sample register','Refresh, change date or reset','sync'))+footer())
+ sheet(tr('Menu'),group((scoped().find(roadCase)?proofLink(scoped().find(roadCase)):'')+row('todo',tr('My tasks'),tr(data.role),'tasks')+row('scan',tr('Unbilled works'),'Verify eligibility and missing drafts','gaps')+row('nodes','Intervention planner','Group compatible field checks','simulate')+row('pulse','Delay forecast','Compare interventions over 24–72 hours','forecast')+row('cash','Payment follow-up','Verify approved balances','money')+row('note','Meeting notes','Review decisions and commitments','brief')+row('history','Activity log','View custody and changes','history')+row('user','Shift handover','Open cases for the next officer','handover')+row('works','Connected API','Read-only view from the local test API','live')+row('refresh','Sample register','Refresh, change date or reset','sync'))+footer())
 }
 function click(a){
  let [cmd,arg,extra]=a.split(':'),rr=scoped(),w=wBy(view.w)
@@ -1421,6 +1423,12 @@ function click(a){
  case 'back':return back()
  case 'root':return go(arg,{},true)
  case 'menu':return menu()
+ case 'live':return live.state==='ok'?go('live',{},true):liveConnectSheet()
+ case 'liveConnect':return liveConnectSheet()
+ case 'liveRefresh':return liveRefresh()
+ case 'liveMore':return liveMore()
+ case 'liveWork':return liveOpenWork(arg)
+ case 'liveDisconnect':return liveDisconnect()
  case 'work':return go('detail',{w:arg})
  case 'tab':view.tab=arg;return render()
  case 'rules':return go('rules',{w:view.w})
@@ -1536,5 +1544,181 @@ function comparison(i,rr){
 }
 
 
+</script>
+<script>
+/* Connected read-only mode (docs/NEXT.md milestone 1). Demo records remain the default.
+   The test token is held in memory only: never stored, logged or written into the page.
+   Money is integer paise from the API and is formatted here only for display.
+   Every connected screen reads from the API; none of them falls back to demo totals. */
+const live={origin:'http://127.0.0.1:8080',token:'',state:'idle',error:null,me:null,dash:null,works:[],total:0,nextCursor:null,lastRefresh:null,detail:null}
+let liveSDK=null
+const liveRupee=new Intl.NumberFormat('en-IN',{minimumFractionDigits:0,maximumFractionDigits:2})
+const liveMoney=p=>p==null?'Unknown':'₹'+liveRupee.format(Number(p)/100)
+const livePercent=bps=>bps==null?'Unknown':(bps/100).toFixed(bps%100?2:0)+'%'
+const liveValue=x=>x==null||x===''?'Unknown':String(x)
+const liveWhen=t=>t?new Intl.DateTimeFormat('en-IN',{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',timeZone:'Asia/Kolkata'}).format(new Date(t)):'Unknown'
+Object.assign(headNames,{live:'Connected works',liveWork:'Work file'})
+Object.assign(dict,{
+ 'Provisional value':'தற்காலிக மதிப்பு','Not confirmed':'உறுதிசெய்யப்படவில்லை',
+ 'The source feed is unavailable. Provisional values come from the last good snapshot. Confirmed bills and approvals are blocked until the register is revalidated.':'மூலத் தரவு கிடைக்கவில்லை. கடைசியாகச் சரிபார்க்கப்பட்ட நகலிலிருந்து தற்காலிக மதிப்புகள் வருகின்றன. தரவு மீண்டும் சரிபார்க்கப்படும் வரை உறுதிசெய்யப்பட்ட பில்களும் ஒப்புதல்களும் தடுக்கப்படும்.',
+ 'Username':'பயனர் பெயர்','Password':'கடவுச்சொல்','Authenticator code':'அங்கீகார குறியீடு',
+ 'Connected works':'இணைக்கப்பட்ட பணிகள்','Connect':'இணை','Refresh':'புதுப்பி','Try again':'மீண்டும் முயற்சி',
+ 'Load more':'மேலும் ஏற்று','Disconnect':'துண்டி','Read only':'படிக்க மட்டும்','Potential gross':'சாத்தியமான மொத்தம்',
+ 'Blockers':'தடைகள்','Eligibility':'தகுதி','Work file':'பணிக் கோப்பு','Connected API':'இணைக்கப்பட்ட API'
+})
+
+async function liveKw(){
+ liveSDK??=await import('/integration/client.mjs')
+ return liveSDK.kumari(live.origin,async()=>{
+  if(!live.token)throw Object.assign(Error('No test token in this session'),{status:401})
+  return live.token
+ })
+}
+function liveError(e){
+ if(e instanceof TypeError)return {kind:'offline',text:`The API at ${live.origin} cannot be reached. Start the local API, check the address and that this origin is allowed. No demo totals are shown.`}
+ if(e.status===401)return {kind:'expired',text:'The session has expired or the token was rejected. Connect again with a current test token.'}
+ if(e.status===403)return {kind:'forbidden',text:'This identity is not allowed to read this view.'}
+ if(e.code==='REFRESH')return {kind:'refresh',text:'The assessment is being recalculated. Try again in a moment.'}
+ return {kind:'error',text:(e.message||'The request failed.')+(e.requestId?` Request ID: ${e.requestId}`:'')}
+}
+function liveConnectSheet(){
+ ask('Connect to the local API',
+  message('Read-only view. Demo records stay available in the other tabs. Sign in with your username, password and the 6-digit code from your authenticator app. The session is kept only in this page, ends after 30 days, and is cleared on disconnect or reload.','info')+
+  `<label class="field">API origin<input type="url" id="liveOrigin" value="${esc(live.origin)}" autocomplete="off"></label>`+
+  `<label class="field">${tr('Username')}<input id="liveUser" autocomplete="username" autocapitalize="none" spellcheck="false"></label>`+
+  `<label class="field">${tr('Password')}<input type="password" id="livePass" autocomplete="current-password"></label>`+
+  `<label class="field">${tr('Authenticator code')}<input id="liveCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" spellcheck="false"></label>`,
+  'Connect',liveSubmit)
+}
+function liveSignInText(status,body){
+ if(status===401)return 'Sign-in failed. Check the username, password and the current 6-digit code.'
+ if(status===429||status===503||status===403)return (body&&body.detail)||'Sign-in is not available.'
+ return `Sign-in failed (${status}).`+(body&&body.requestId?` Request ID: ${body.requestId}`:'')
+}
+async function liveSubmit(){
+ const origin=($('#liveOrigin').value||'').trim().replace(/\/+$/,''),user=($('#liveUser').value||'').trim().toLowerCase(),pass=$('#livePass').value||'',code=($('#liveCode').value||'').replace(/\s/g,'')
+ $('#livePass').value='';$('#liveCode').value=''
+ if(!/^https?:\/\/[^/\s]+$/.test(origin))return err('Enter the API origin only, for example http://127.0.0.1:8080')
+ if(!/^[a-z0-9._-]{3,64}$/.test(user)||pass.length<12||!/^[0-9]{6}$/.test(code))return err('Enter your username, password and the 6-digit code')
+ let session
+ try{
+  const r=await fetch(origin+'/api/v1/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:user,password:pass,code})})
+  const body=await r.json().catch(()=>({}))
+  if(!r.ok)return err(liveSignInText(r.status,body))
+  session=body
+ }catch(e){return err(liveError(e).text)}
+ live.origin=origin;live.token=session.token;live.expiresAt=session.expiresAt
+ if(!await liveLoad())return err(live.error.text)
+ closeSheet();go('live',{},true)
+}
+async function liveLoad(){
+ live.state='loading'
+ try{
+  const kw=await liveKw()
+  const [me,dash,works]=await Promise.all([kw.request('me'),kw.request('dashboard'),kw.request('works?limit=25')])
+  Object.assign(live,{me,dash,works:works.items,total:works.total,nextCursor:works.nextCursor??null,state:'ok',error:null,lastRefresh:new Date()})
+ }catch(e){
+  Object.assign(live,{state:'error',error:liveError(e)})
+ }
+ return live.state==='ok'
+}
+async function liveRefresh(){
+ live.state='loading';redraw()
+ await liveLoad()
+ redraw(live.state==='ok'?'Refreshed from the API':'')
+}
+async function liveMore(){
+ if(!live.nextCursor)return
+ try{
+  const kw=await liveKw()
+  const page=await kw.request('works?limit=25&cursor='+encodeURIComponent(live.nextCursor))
+  const seen=new Set(live.works.map(w=>w.id))
+  live.works=[...live.works,...page.items.filter(w=>!seen.has(w.id))]
+  live.total=page.total;live.nextCursor=page.nextCursor??null
+ }catch(e){
+  live.error=liveError(e)
+ }
+ redraw()
+}
+function liveOpenWork(id){
+ go('liveWork',{work:id})
+ return liveFetchWork(id)
+}
+async function liveFetchWork(id){
+ live.detail={id,state:'loading'}
+ redraw()
+ try{
+  const kw=await liveKw(),path='works/'+encodeURIComponent(id)
+  const [work,elig]=await Promise.all([kw.request(path),kw.request(path+'/eligibility')])
+  live.detail={id,state:'ok',work,decision:elig.items[0]??null}
+ }catch(e){
+  live.detail={id,state:'error',error:liveError(e)}
+ }
+ if(view.id==='liveWork'&&view.work===id)redraw()
+}
+async function liveDisconnect(){
+ if(live.token){
+  // Best effort: revoke the server session. The local state is cleared either way.
+  try{const kw=await liveKw();await kw.request('session/logout',{body:{confirm:true},key:crypto.randomUUID()})}catch{}
+ }
+ Object.assign(live,{token:'',expiresAt:null,state:'idle',error:null,me:null,dash:null,works:[],total:0,nextCursor:null,lastRefresh:null,detail:null})
+ go('home',{},true)
+ toast('Disconnected. Demo records only.')
+}
+function liveBanner(){
+ return `<div class="callout">${icon('info',19)}<div><strong>${tr('Read only')} · ${esc(live.origin)}</strong><br><small>Refreshed ${esc(liveWhen(live.lastRefresh))}</small></div></div>`+
+  `<div class="chips">${btn('liveRefresh',tr('Refresh'),'')}${btn('liveDisconnect',tr('Disconnect'),'')}</div>`
+}
+function liveMetric(label,value,note=''){
+ return `<div class="between"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>${note?`<small>${esc(note)}</small>`:''}`
+}
+function liveWorkRow(w){
+ const fresh=w.freshness?.state||'unknown'
+ return btn('liveWork:'+w.id,
+  `<div class="between"><small>${esc(w.code)} · ${esc(liveValue(w.basis))}</small><span class="tag ${fresh==='current'?'moss':'rose'}">${esc(fresh)}</span></div>`+
+  `<h3>${esc(liveValue(w.name))}</h3><div class="between"><span>${esc(liveValue(w.scheme))}</span><strong>${esc(liveMoney(w.estimatePaise))}</strong></div>`+
+  `<div class="between line"><small>Physical ${esc(livePercent(w.physicalBps))}</small><small>${esc(liveValue(w.physicalState))}</small></div>`,'card')
+}
+function liveHome(){
+ if(live.state==='idle')return title(tr('Connected works'))+message('Not connected. Demo records are shown in the other tabs.','info')+`<div class="chips">${btn('liveConnect',tr('Connect'),'on')}</div>`
+ if(live.state==='loading')return title(tr('Connected works'))+message('Loading from the API…','info')
+ if(live.state==='error')return title(tr('Connected works'))+message(esc(live.error.text),'info')+`<div class="chips">${btn('liveRefresh',tr('Try again'),'on')}${btn('liveConnect',tr('Connect'),'')}</div>`
+ const d=live.dash
+ const sources=(d.sources||[]).map(s=>liveMetric(liveValue(s.source),liveValue(s.state),`Complete through ${liveWhen(s.completeThrough)}`)).join('')
+ const degraded=(d.sources||[]).some(s=>s.state==='degraded')
+ const notCurrent=(d.sources||[]).some(s=>s.state!=='current')
+ return title(tr('Connected works'),`Totals as of ${esc(liveWhen(d.asOf))}`)+liveBanner()+
+  panel(liveMetric('Works',liveValue(d.works))+liveMetric('Eligible unbilled',liveValue(d.eligibleUnbilled),liveMoney(d.unbilledPaise))+
+   liveMetric(tr('Provisional value'),liveValue(d.provisionalWorks),liveMoney(d.provisionalUnbilledPaise)+' · '+tr('Not confirmed'))+
+   liveMetric('Delayed works',liveValue(d.delayedWorks),'Distinct works, counted once')+liveMetric('Overdue tasks',liveValue(d.overdueTasks))+
+   liveMetric('Overdue claims',liveValue(d.overdueClaims))+liveMetric('Pending claims',liveValue(d.pendingClaims))+
+   liveMetric('Uncertain works',liveValue(d.uncertainWorks),'Blocked until source checks pass')+liveMetric('Outstanding to payees',liveMoney(d.outstandingPaise)))+
+  (degraded?message(tr('The source feed is unavailable. Provisional values come from the last good snapshot. Confirmed bills and approvals are blocked until the register is revalidated.'),'info'):notCurrent?message('A source is not current. Eligibility is suppressed for affected works until it is refreshed.','info'):'')+
+  panel(`<h3>${tr('Source')}</h3>`+(sources||'<small>No source status reported.</small>'))+
+  `<h3>${tr('Works')}</h3>`+
+  (live.works.length?live.works.map(liveWorkRow).join(''):empty('No works are visible to this identity.'))+
+  `<small>Showing ${live.works.length} of ${live.total}</small>`+
+  (live.nextCursor?`<div class="chips">${btn('liveMore',tr('Load more'),'')}</div>`:'')+
+  (live.error?message(esc(live.error.text),'info'):'')
+}
+function liveWorkView(){
+ const d=live.detail
+ if(!d||d.id!==view.work||d.state==='loading')return title(tr('Work file'))+message('Loading from the API…','info')
+ if(d.state==='error')return title(tr('Work file'))+message(esc(d.error.text),'info')+`<div class="chips">${btn('liveWork:'+d.id,tr('Try again'),'on')}</div>`
+ const w=d.work,dec=d.decision,line=(dec?.lines||[])[0]||null,ref=(dec?.references||[])[0]||null,fresh=w.freshness||{}
+ const blockers=(dec?.blockers||[]).map(b=>message(`<strong>${esc(liveValue(b.code))}</strong><br>${esc(liveValue(b.reason))}<br><small>${esc(liveValue(b.action))}</small>`,'flag')).join('')
+ return title(esc(liveValue(w.name)),`${esc(liveValue(w.code))} · ${esc(liveValue(w.scheme))} · ${esc(liveValue(w.basis))}`)+
+  liveBanner()+
+  (fresh.state&&fresh.state!=='current'?message(`Source is ${esc(fresh.state)}. Figures may change after the next refresh.`,'info'):'')+
+  panel(liveMetric('Physical progress',livePercent(w.physicalBps))+liveMetric('Estimate',liveMoney(w.estimatePaise))+liveMetric('Contract state',liveValue(w.contractState))+liveMetric('Stage',liveValue(w.primaryStage)))+
+  `<h3>${tr('Eligibility')}</h3>`+
+  (dec?panel(`<strong>${esc(liveValue(dec.state))}</strong><p>${esc(liveValue(dec.nextAction))}</p>`+
+    (line?liveMetric('Verified quantity',liveValue(line.verifiedQty))+liveMetric('Billed quantity',liveValue(line.coveredQty))+liveMetric('Reserved in drafts',liveValue(line.reservedQty))+liveMetric('Free quantity',liveValue(line.freeQty))+liveMetric('Rate per unit',liveMoney(line.ratePaise)):'')+
+    liveMetric(tr('Potential gross'),liveMoney(dec.grossPaise),'Zero while any blocker remains'))
+   :message('No current assessment is available for this work.','info'))+
+  (blockers?`<h3>${tr('Blockers')}</h3>`+blockers:'')+
+  (ref?panel(liveMetric('Source',liveValue(ref.source))+liveMetric('Revision',liveValue(ref.revision))+liveMetric('Effective',liveWhen(ref.effectiveAt))+liveMetric('Observed',liveWhen(ref.observedAt))+liveMetric('Record hash',String(ref.hash||'').slice(0,12)||'Unknown')):'')+
+  `<small>API id ${esc(w.id)}</small>`
+}
 </script>
 </body></html>

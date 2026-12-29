@@ -28,6 +28,7 @@ type App struct {
 	Source     string
 	SourceFile string
 	Cors       string
+	Secret     []byte // KW_SECRET_KEY: seals TOTP secrets. Sign-in is refused when absent.
 }
 type req struct {
 	*App
@@ -35,6 +36,7 @@ type req struct {
 	tx                                                    pgx.Tx
 	r                                                     *http.Request
 	now                                                   time.Time
+	freshness                                             int // hours; from runtime.freshness_hours
 	user, assignment, role, key, request, path, id, token string
 	perms                                                 []string
 	body                                                  M
@@ -158,7 +160,7 @@ func (q *req) audit(work, claim, entity, action string, detail M) {
 	}
 }
 func (q *req) clock() {
-	check(q.scan("select now()+offset_days*interval '1 day' from runtime where mode=$1", q.Mode).Scan(&q.now))
+	check(q.scan("select now()+offset_days*interval '1 day',freshness_hours from runtime where mode=$1", q.Mode).Scan(&q.now, &q.freshness))
 }
 func (q *req) authenticate() {
 	token := q.r.Header.Get("Authorization")
@@ -171,6 +173,8 @@ func (q *req) authenticate() {
 		fail(401, "LOGIN", "Access expired or revoked")
 	}
 	check(e)
+	// Work visibility functions in db/003_scope.sql read this value for the rest of the transaction.
+	q.str("select set_config('kw.assignment', $1, true)", q.assignment)
 }
 
 //go:embed routes.json
@@ -257,11 +261,16 @@ func (a *App) handle(w http.ResponseWriter, r *http.Request, rt route, in, out *
 			input(err == nil, "UUID expected")
 		}
 	}
+	// Public operations (sign-in) take no bearer and store no response: a session token must never reach the idempotency table.
+	public := rt.Perm == "public"
 	write := rt.Method != "GET"
 	if write {
-		q.key = r.Header.Get("Idempotency-Key")
-		_, e := uuid.Parse(q.key)
-		input(e == nil, "Idempotency-Key must be a UUID")
+		var e error
+		if !public {
+			q.key = r.Header.Get("Idempotency-Key")
+			_, e = uuid.Parse(q.key)
+			input(e == nil, "Idempotency-Key must be a UUID")
+		}
 		if rt.Lock {
 			s := r.Header.Get("If-Match")
 			if len(s) < 3 || s[0] != '"' || s[len(s)-1] != '"' {
@@ -294,6 +303,17 @@ func (a *App) handle(w http.ResponseWriter, r *http.Request, rt route, in, out *
 	q.tx, e = a.DB.BeginTx(q.ctx, opts)
 	check(e)
 	defer q.tx.Rollback(context.Background())
+	if public {
+		result := normalized(q.login())
+		if e = out.Validate(result); e != nil {
+			panic(fmt.Errorf("response contract %s: %w", rt.Name, e))
+		}
+		check(q.tx.Commit(q.ctx))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(rt.Status)
+		w.Write(bytesOf(result))
+		return
+	}
 	q.authenticate()
 	q.must(rt.Perm)
 	if write {
@@ -302,6 +322,7 @@ func (a *App) handle(w http.ResponseWriter, r *http.Request, rt route, in, out *
 		q.must(rt.Perm)
 	}
 	q.clock()
+	q.scopePath(r, rt.Path)
 	var result any
 	op := r.Method + " " + r.URL.Path
 	digest := hash(append([]byte(r.Header.Get("If-Match")+"|"), q.data...))
@@ -364,5 +385,10 @@ func Open(ctx context.Context) (*App, error) {
 	if e != nil {
 		return nil, e
 	}
-	return &App{db, mode, os.Getenv("KW_SOURCE_URL"), os.Getenv("KW_SOURCE_FILE"), os.Getenv("KW_ORIGIN")}, nil
+	secret, e := parseSecretKey(os.Getenv("KW_SECRET_KEY"))
+	if e != nil {
+		db.Close()
+		return nil, e
+	}
+	return &App{DB: db, Mode: mode, Source: os.Getenv("KW_SOURCE_URL"), SourceFile: os.Getenv("KW_SOURCE_FILE"), Cors: os.Getenv("KW_ORIGIN"), Secret: secret}, nil
 }

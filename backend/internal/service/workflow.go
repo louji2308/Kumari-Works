@@ -37,6 +37,8 @@ func (q *req) claimCommand() any {
 		ids := list(b["decisionIds"])
 		input(len(ids) == 1, "This profile covers one work per claim")
 		w := q.str("select work_id::text from decisions where id=$1", ids[0])
+		q.requireWork(w)
+		q.requireAuthoritative()
 		dec := q.evaluate(w)
 		require(dec["id"] == ids[0] && dec["state"] == "eligible_unbilled" && dec["billType"] == b["billType"], "Refresh eligibility")
 		xs := list(b["lines"])
@@ -70,6 +72,7 @@ func (q *req) claimCommand() any {
 	}
 	require(task["state"] == "open", "Task not open")
 	if verb != "cancel" && verb != "reject" {
+		q.requireAuthoritative()
 		current := q.calculate(w)
 		require(has([]string{"eligible_unbilled", "reserved"}, get(current, "state")), "Review source or coverage before continuing")
 	}
@@ -120,7 +123,7 @@ func (q *req) taskCommand() any {
 	if verb == "follow-ups" {
 		due, _ := time.Parse(time.RFC3339, get(b, "dueAt"))
 		input(due.After(q.now), "Future date required")
-		ob := q.str("insert into obligations(work_id,scope_key,kind,state) values($1,$2,'followup','open') returning id::text", b["workId"], uid())
+		ob := q.str("insert into obligations(work_id,scope_key,kind,state) values($1,$2,'followup','open') returning id::text", q.workArg(b, "workId"), uid())
 		id = q.str("insert into tasks(obligation_id,stage,state,owner,entered_at,due_at,action,local_task) values($1,'review','open',$2,$3,$4,$5,true) returning id::text", ob, b["assignmentId"], q.now, due, b["note"])
 		q.audit(get(b, "workId"), "", id, "FollowUpCreated", b)
 		return q.task(id)
@@ -205,6 +208,7 @@ func (q *req) moneyCommand() any {
 	b := q.body
 	if q.path == "/test/events" {
 		c := get(b, "claimId")
+		q.requireWork(q.workOf("claim", c))
 		payee := q.str("select payee_ref from claims where id=$1 and phase='approved'", c)
 		id := q.str("insert into ledger(source_id,event_ref,kind,payee_ref,amount,original,at_time) values($1,$2,$3,$4,$5,$6,$7) returning id::text", q.sourceID(), b["reference"], b["kind"], payee, num(b["amountPaise"]), b["originalId"], q.now)
 		q.audit(q.str("select work_id::text from claims where id=$1", c), c, id, "LedgerObserved", b)
@@ -256,6 +260,7 @@ func (q *req) command() any {
 	case "/eligibility/preview":
 		a := []M{}
 		for _, w := range list(b["workIds"]) {
+			q.workID(w.(string))
 			m := q.calculate(w.(string))
 			m["id"] = uid()
 			m["version"] = 1

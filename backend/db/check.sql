@@ -2,7 +2,7 @@
 BEGIN;
 SET LOCAL search_path=kw,pg_catalog;
 DO $$
-DECLARE b uuid; w uuid; a uuid; i uuid; l uuid; f uuid; g uuid; s uuid; st uuid; cr uuid; rv uuid;
+DECLARE b uuid; w uuid; a uuid; i uuid; l uuid; f uuid; g uuid; s uuid; st uuid; cr uuid; rv uuid; oo uuid; mm uuid;
 BEGIN
 INSERT INTO blocks(code,labels) VALUES('TEST','{}') RETURNING id INTO b;
 INSERT INTO works(code,block_id,scheme,labels,estimate,physical_state,contract_state) VALUES('TEST',b,'TEST','{}',100000000,'ongoing','active') RETURNING id INTO w;
@@ -42,6 +42,22 @@ BEGIN
  INSERT INTO matches VALUES(st,rv,5000000,'wrong vendor');
  RAISE EXCEPTION 'wrong payee';
 EXCEPTION WHEN check_violation THEN NULL; END;
+-- The verification overlay is append-only: rows cannot be rewritten, deleted or truncated.
+INSERT INTO officers(subject,display_name) VALUES('check-officer','Check officer') RETURNING id INTO oo;
+INSERT INTO measurements(item_id,book_ref,entry,state) VALUES(i,'MB-CHECK','{}','pending') RETURNING id INTO mm;
+INSERT INTO verifications(measurement_id,work_id,scope_fingerprint,unit,verified_qty,decision,evidence_digest,officer_id) VALUES(mm,w,'fp','m',800,'verified','digest',oo);
+BEGIN
+ UPDATE verifications SET reason='rewritten' WHERE measurement_id=mm;
+ RAISE EXCEPTION 'update allowed';
+EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'append only' THEN RAISE; END IF; END;
+BEGIN
+ DELETE FROM verifications WHERE measurement_id=mm;
+ RAISE EXCEPTION 'delete allowed';
+EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'append only' THEN RAISE; END IF; END;
+BEGIN
+ TRUNCATE verifications;
+ RAISE EXCEPTION 'truncate allowed';
+EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'append only' THEN RAISE; END IF; END;
 RAISE NOTICE 'KW SMOKE PASS';
 END $$;
 SELECT 'KW SMOKE PASS' AS result;

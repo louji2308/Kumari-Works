@@ -78,19 +78,32 @@ func (a *App) Step(ctx context.Context, scheduled bool) error {
 	if pending || scheduled {
 		raw, fetchErr = a.load(ctx)
 	}
+	if fetchErr != nil {
+		// Feed outage: degrade the register and keep the last-known-good snapshots. The cursor and the
+		// freshness watermark do not move, and a feed failure never marks the register as conflicted.
+		log.Printf("source unavailable: %s", feedErrorCode)
+		if e := a.atomic(ctx, func(q *req) {
+			q.clock()
+			q.degrade(feedErrorCode)
+			q.tick()
+		}); e != nil {
+			log.Print("worker degrade failed")
+		}
+		return fetchErr
+	}
 	err := a.atomic(ctx, func(q *req) {
 		q.clock()
 		if pending || scheduled {
-			check(fetchErr)
 			q.apply(raw, "")
 			q.exec("update jobs set state='succeeded' where state='queued' and kind='sync'")
 		}
 		q.tick()
 	})
 	if err != nil {
+		// Data rejected (contract, revision or parse failure): the register is in conflict until a valid snapshot arrives.
 		if e := a.atomic(ctx, func(q *req) {
 			q.clock()
-			q.exec("update sources set status='conflict'")
+			q.exec("update sources set status='conflict' where code='register'")
 			for _, m := range q.all("select jsonb_build_object('id',id) from works") {
 				w := get(m, "id")
 				q.evaluate(w)
@@ -104,6 +117,20 @@ func (a *App) Step(ctx context.Context, scheduled bool) error {
 	}
 	return err
 }
+
+// feedErrorCode is the only feed failure detail stored or logged. URLs and response bodies stay out of the database.
+const feedErrorCode = "FEED_UNAVAILABLE"
+
+// degrade marks the register as degraded and re-evaluates every work. Eligibility is then provisional
+// while the snapshot is within the freshness limit, and suppressed after it.
+func (q *req) degrade(code string) {
+	q.exec(`update sources set status=case when status='conflict' then status else 'degraded' end,
+		last_error_code=$1,last_error_at=$2,degraded_since=coalesce(degraded_since,$2) where code='register'`, code, q.now)
+	q.exec("update jobs set state='failed',details=details||jsonb_build_object('errorCode',$1::text) where state='queued' and kind='sync'", code)
+	for _, m := range q.all("select jsonb_build_object('id',id) from works") {
+		q.evaluate(get(m, "id"))
+	}
+}
 func (a *App) Init(ctx context.Context) (map[string]string, error) {
 	tokens := map[string]string{}
 	err := a.atomic(ctx, func(q *req) {
@@ -113,25 +140,13 @@ func (a *App) Init(ctx context.Context) (map[string]string, error) {
 		if q.str("select count(*)::text from officers") != "0" {
 			return
 		}
-		for k, grants := range map[string][]string{
-			"pd":     {"source_read", "receive", "act", "assign", "refer", "audit", "plan", "finance", "export", "notify", "publish", "admin_read", "policy_review", "delegate"},
-			"data":   {"source_read", "receive", "ingest", "upload", "admin_read", "test", "policy", "evaluate"},
-			"prep":   {"prepare", "act", "receive", "upload", "evidence"},
-			"ae":     {"measure", "evidence", "upload", "act", "receive"},
-			"aee":    {"inspect", "check", "plan", "act", "receive"},
-			"qc":     {"qc", "notify", "act", "receive"},
-			"review": {"scrutinise", "act", "receive"},
-			"bdo":    {"approve", "act", "receive", "refer"},
-			"acc":    {"reconcile", "finance", "act", "receive", "export"},
-			"os":     {"measure", "upload", "evidence", "receive", "act"},
-			"vp":     {"refer", "read"}, "col": {"audit", "refer", "read", "plan"}, "alternate": {"prepare", "act", "receive", "upload", "evidence"},
-		} {
+		for k, grants := range seedGrants {
 			role := k
 			if k == "alternate" {
 				role = "prep"
 			}
 			user := q.str("insert into officers(subject,display_name) values($1,$2) returning id::text", k, "Local "+k)
-			as := q.str("insert into assignments(officer_id,role_code,valid_during,order_ref,scope,acting) values($1,$2,tstzrange(now(),null),'LOCAL-ONLY','{}',$3) returning id::text", user, role, k == "alternate")
+			as := q.str("insert into assignments(officer_id,role_code,valid_during,order_ref,scope,acting) values($1,$2,tstzrange(now(),null),'LOCAL-ONLY','{\"district\":true}',$3) returning id::text", user, role, k == "alternate")
 			raw := make([]byte, 32)
 			_, e := rand.Read(raw)
 			check(e)
@@ -139,9 +154,34 @@ func (a *App) Init(ctx context.Context) (map[string]string, error) {
 			tokens[k] = token
 			q.exec("insert into identities values($1,$2,$3,now()+interval '7 days')", hash([]byte(token)), as, append(grants, "read", "self", "download", "evaluate"))
 		}
+		// A test identity limited to one scheme (PIPE). It exercises work-level scope in tests/scope.py.
+		scoped := q.str("insert into officers(subject,display_name) values('ae-pipe','Local ae-pipe') returning id::text")
+		as := q.str(`insert into assignments(officer_id,role_code,valid_during,order_ref,scope,acting) values($1,'ae',tstzrange(now(),null),'LOCAL-ONLY','{"schemes":["PIPE"]}',false) returning id::text`, scoped)
+		raw := make([]byte, 32)
+		_, e := rand.Read(raw)
+		check(e)
+		token := hex.EncodeToString(raw)
+		tokens["ae-pipe"] = token
+		q.exec("insert into identities values($1,$2,$3,now()+interval '7 days')", hash([]byte(token)), as, []string{"measure", "evidence", "upload", "act", "receive", "read", "self", "download", "evaluate"})
 	})
 	return tokens, err
 }
+
+// seedGrants lists the pilot officers created by Init and the permissions their identities receive.
+var seedGrants = map[string][]string{
+	"pd":     {"source_read", "receive", "act", "assign", "refer", "audit", "plan", "finance", "export", "notify", "publish", "admin_read", "policy_review", "delegate"},
+	"data":   {"source_read", "receive", "ingest", "upload", "admin_read", "test", "policy", "evaluate"},
+	"prep":   {"prepare", "act", "receive", "upload", "evidence"},
+	"ae":     {"measure", "evidence", "upload", "act", "receive"},
+	"aee":    {"inspect", "check", "plan", "act", "receive"},
+	"qc":     {"qc", "notify", "act", "receive"},
+	"review": {"scrutinise", "act", "receive"},
+	"bdo":    {"approve", "act", "receive", "refer"},
+	"acc":    {"reconcile", "finance", "act", "receive", "export"},
+	"os":     {"measure", "upload", "evidence", "receive", "act"},
+	"vp":     {"refer", "read"}, "col": {"audit", "refer", "read", "plan"}, "alternate": {"prepare", "act", "receive", "upload", "evidence"},
+}
+
 func (a *App) Rotate(ctx context.Context, role string) (string, error) {
 	raw := make([]byte, 32)
 	if _, e := rand.Read(raw); e != nil {

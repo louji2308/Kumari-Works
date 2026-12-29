@@ -5722,6 +5722,30 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/Batch'
+  /auth/login:
+    post:
+      operationId: postAuthLogin
+      parameters: []
+      summary: Sign in with username, password and authenticator code. Returns a bearer
+        session valid for 30 days.
+      x-permission: public
+      x-mode: all
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        default:
+          $ref: '#/components/responses/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginBody'
+      security: []
 components:
   securitySchemes:
     token:
@@ -6042,11 +6066,19 @@ components:
           - missing
           - conflict
           - paused
+          - degraded
         lagSeconds:
           type: integer
           minimum: 0
           maximum: 9007199254740991
           description: Seconds since source completeness watermark
+        degradedSince:
+          type: string
+          format: date-time
+          description: When the feed first failed in the current outage
+        lastErrorCode:
+          type: string
+          description: Fixed code only. No URL or response body is stored
       required:
       - sourceId
       - source
@@ -6484,6 +6516,7 @@ components:
           - uncertain
           - disputed
           - unsupported
+          - eligible_provisional
         lines:
           type: array
           items:
@@ -6510,6 +6543,10 @@ components:
           type: string
           minLength: 1
           maxLength: 500
+        provisional:
+          type: boolean
+          description: True while the register is degraded but the watermark is inside
+            the freshness limit
       required:
       - id
       - version
@@ -6990,6 +7027,11 @@ components:
             $ref: '#/components/schemas/Feed'
           minItems: 0
           maxItems: 500
+        provisionalWorks:
+          type: integer
+        provisionalUnbilledPaise:
+          type: integer
+          description: Provisional value, reported apart from unbilledPaise
       required:
       - asOf
       - works
@@ -9059,6 +9101,38 @@ components:
           type: array
           items:
             type: string
+    LoginBody:
+      type: object
+      properties:
+        username:
+          type: string
+          pattern: ^[a-z0-9._-]{3,64}$
+        password:
+          type: string
+          minLength: 12
+          maxLength: 1024
+        code:
+          type: string
+          pattern: ^[0-9]{6}$
+      required:
+      - username
+      - password
+      - code
+      additionalProperties: false
+    Session:
+      type: object
+      properties:
+        token:
+          type: string
+          minLength: 32
+          maxLength: 200
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+      - token
+      - expiresAt
+      additionalProperties: false
   responses:
     Error:
       description: Structured failure. See contract conventions.
