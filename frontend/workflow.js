@@ -79,10 +79,12 @@ export async function render(ctx) {
   }
 
   async function inbox() {
+    const overdue = id === 'overdue';
+    const workId = overdue ? '' : id;
     const [tasks, works, events] = await Promise.all([
-      all(id ? 'works/' + id + '/tasks' : 'tasks'),
-      id ? get('works/' + id).then(work => [work]) : all('works'),
-      id ? all('works/' + id + '/history') : []
+      all(workId ? 'works/' + workId + '/tasks' : overdue ? 'tasks?late=true' : 'tasks'),
+      workId ? get('works/' + workId).then(work => [work]) : all('works'),
+      workId ? all('works/' + workId + '/history') : []
     ]);
     const titles = new Map(works.map(work => [work.id, work.code + ' · ' + work.name]));
     const stage = select('stage', t('Stage', 'நிலை'), [
@@ -110,15 +112,16 @@ export async function render(ctx) {
       }
       list.querySelector('output').textContent = count;
     }, t('Apply filters', 'வடிகட்டு'));
-    const follow = id && can('assign') ? command(t('Assign follow-up', 'தொடர் பணி ஒதுக்கு'),
+    const follow = workId && can('assign') ? command(t('Assign follow-up', 'தொடர் பணி ஒதுக்கு'),
       destination() + time('dueAt', t('Due by', 'கெடு')) + notes,
-      'tasks/follow-ups', undefined, values => ({...values, workId: id, dueAt: iso(values.dueAt)}),
+      'tasks/follow-ups', undefined, values => ({...values, workId, dueAt: iso(values.dueAt)}),
       result => go('task', result.id)) : '';
-    return (id ? workHeading(works[0]) : '') + follow +
+    return (workId ? workHeading(works[0]) : '') + follow +
+      (overdue ? `<div class="between"><h2>${t('Overdue tasks','தாமதமான பணிகள்')}</h2>${link('tasks', '', t('All tasks','அனைத்து பணிகள்'))}</div>` : '') +
       `<div class="stack" data-inbox>${panel(filters)}
         <h2>${t('Tasks', 'பணிகள்')} · <output>${tasks.length}</output></h2>
-        ${tasks.map((task, i) => `<div data-index="${i}">${taskCard(task, titles.get(task.workId))}</div>`).join('')}
-      </div>` + (id ? history(events) : '');
+        ${tasks.map((task, i) => `<div data-index="${i}">${taskCard(task, titles.get(task.workId))}</div>`).join('') || empty()}
+      </div>` + (workId ? history(events) : '');
   }
 
   function custody(task) {
