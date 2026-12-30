@@ -3,7 +3,9 @@ from __future__ import annotations
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import json
 import mimetypes
+import os
 import shutil
 import subprocess
 import sys
@@ -77,8 +79,20 @@ class Handler(BaseHTTPRequestHandler):
 def compose(*args):
     if not shutil.which('docker'):
         raise SystemExit('Docker is missing. Start Docker Desktop or run the Dashboard only task.')
-    cmd = ['docker','compose','-p',PROJECT,'-f','compose.yaml',*args]
-    subprocess.run(cmd, cwd=BACK, check=True)
+    cmd = ['docker','compose','-p',PROJECT,'-f','compose.yaml']
+    # The cloud proxy CA is trusted in the host, but not in the base image.
+    # Supply the host trust bundle just for module downloads.
+    override = None
+    if '--build' in args and os.environ.get('CODEX_PROXY_CERT'):
+        bundle = Path('/etc/ssl/certs/ca-certificates.crt')
+        if bundle.is_file():
+            override = json.dumps({
+                'secrets': {'build_ca': {'file': str(bundle)}},
+                'services': {service: {'build': {'secrets': ['build_ca']}}
+                             for service in ('initialize', 'api', 'worker')},
+            })
+            cmd.extend(['-f', '-'])
+    subprocess.run([*cmd, *args], cwd=BACK, input=override, text=True, check=True)
 
 
 def reachable(url, expected=None):
@@ -133,7 +147,7 @@ def main():
         if action == 'start':
             start_backend()
         print(f'Open {WEB} in your browser. Press Ctrl+C here to stop the frontend.',flush=True)
-        print('The original dashboard uses browser demo records. Use Stop backend separately for Docker.',flush=True)
+        print('Sign in with an enrolled local identity or a synthetic test token.',flush=True)
         server.serve_forever()
     return 0
 

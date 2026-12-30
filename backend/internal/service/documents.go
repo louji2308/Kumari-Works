@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 func (q *req) artifact(id string) M {
@@ -31,7 +30,7 @@ func (q *req) documents() any {
 		input(b["kind"] == "evidence" || b["kind"] == "import" || b["kind"] == "policy", "Unsupported upload purpose")
 		if b["kind"] == "import" {
 			q.must("ingest")
-			input(b["mime"] == "text/csv", "CSV required")
+			input(importMIME[get(b, "mime")] != "", "Use CSV, JSON, XML or XLSX")
 		} else if b["kind"] == "policy" {
 			q.must("policy")
 			input(q.Mode == "test", "Test policies only")
@@ -59,10 +58,9 @@ func (q *req) documents() any {
 		state := "awaiting_upload"
 		if len(stored) == num(meta["bytes"]) {
 			input(hash(stored) == meta["sha256"], "Digest mismatch")
-			if meta["kind"] == "import" {
-				input(utf8.Valid(stored), "Use UTF-8 CSV")
-				parseCSV(stored)
-			} else {
+			// Register validation belongs to staging so the reviewer can inspect
+			// rejected and incomplete rows alongside the original digest.
+			if meta["kind"] != "import" {
 				input(q.Mode == "test", "Pilot evidence uploads disabled until antivirus integration")
 				input(http.DetectContentType(stored) == meta["mime"] && has([]string{"image/jpeg", "image/png", "application/pdf"}, get(meta, "mime")), "Unsupported file signature")
 			}

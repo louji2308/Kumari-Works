@@ -1,8 +1,7 @@
 package service
 
 // Sign-in: username, password (Argon2id) and a six-digit authenticator code (TOTP, RFC 6238).
-// A successful sign-in issues an opaque bearer session for sessionDays. Only the SHA-256 hash of
-// the session token is stored, in identities, the same table used by the seeded test tokens.
+// A successful sign-in issues an opaque bearer session. PostgreSQL stores only its hash.
 
 import (
 	"context"
@@ -27,7 +26,6 @@ import (
 )
 
 const (
-	sessionDays  = 30 // session lifetime for interactive sign-in
 	lockAttempts = 5  // consecutive failures before the account locks
 	lockMinutes  = 15 // lock duration
 	totpPeriod   = 30 // seconds per TOTP step
@@ -163,11 +161,19 @@ func (q *req) login() M {
 	var perms []string
 	var last int64
 	var failures int
-	var locked bool
-	err := q.scan(`select c.officer_id::text,c.password_hash,c.totp_sealed,c.last_step,c.failures,
-		coalesce(c.locked_until>now(),false),c.permissions
-		from credentials c join officers o on o.id=c.officer_id
-		where c.username=$1 and o.active for update of c`, username).Scan(&officer, &hashed, &sealed, &last, &failures, &locked, &perms)
+	var locked, synthetic bool
+	err := q.scan(`select o.id::text from officers o join credentials c on c.officer_id=o.id
+		where c.username=$1 and o.active and ($2='test' or not o.synthetic) for update of o`,
+		username, q.Mode).Scan(&officer)
+	if err == nil {
+		err = q.scan(`select c.password_hash,c.totp_sealed,c.last_step,c.failures,
+			coalesce(c.locked_until>clock_timestamp(),false),c.permissions,o.synthetic
+			from credentials c join officers o on o.id=c.officer_id
+			left join officer_accounts a on a.officer_id=o.id
+			where c.officer_id=$1 and c.username=$2 and o.active
+			and (o.synthetic and $3='test' or not o.synthetic and a.state='active')`,
+			officer, username, q.Mode).Scan(&hashed, &sealed, &last, &failures, &locked, &perms, &synthetic)
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		verifyPassword(dummyHash(), password)
 		fail(401, "SIGN_IN", "Sign-in failed")
@@ -185,7 +191,7 @@ func (q *req) login() M {
 	if !passOK || !codeOK {
 		failures++
 		if failures >= lockAttempts {
-			q.exec("update credentials set failures=0,locked_until=now()+make_interval(mins => $2) where officer_id=$1", officer, lockMinutes)
+			q.exec("update credentials set failures=0,locked_until=clock_timestamp()+make_interval(mins => $2) where officer_id=$1", officer, lockMinutes)
 		} else {
 			q.exec("update credentials set failures=$2 where officer_id=$1", officer, failures)
 		}
@@ -194,30 +200,42 @@ func (q *req) login() M {
 		fail(401, "SIGN_IN", "Sign-in failed")
 	}
 	q.exec("update credentials set failures=0,locked_until=null,last_step=$2,updated_at=now() where officer_id=$1", officer, step)
-	var assignment string
-	err = q.scan(`select a.id::text from assignments a join officers o on o.id=a.officer_id
-		where a.officer_id=$1 and o.active and a.revoked_at is null and a.valid_during @> now()
-		order by a.acting, lower(a.valid_during) desc limit 1`, officer).Scan(&assignment)
+	var assignment, role string
+	err = q.scan(`select id::text,role_code from assignments
+		where officer_id=$1 and revoked_at is null and valid_during @> now()
+		and ($2 or order_ref='IDENTITY')
+		order by acting, lower(valid_during) desc limit 1`, officer, synthetic).Scan(&assignment, &role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		q.audit("", "", officer, "postAuthLoginFailed", M{"reason": "no assignment"})
 		check(q.tx.Commit(q.ctx))
 		fail(403, "NO_ASSIGNMENT", "No active assignment for this account")
 	}
 	check(err)
+	if !synthetic {
+		perms = managedPermissions(role)
+	}
 	raw := make([]byte, 32)
 	_, err = rand.Read(raw)
 	check(err)
 	token := base64.RawURLEncoding.EncodeToString(raw)
 	var expires time.Time
-	check(q.scan("insert into identities values($1,$2,$3,now()+make_interval(days => $4)) returning expires_at",
-		hash([]byte(token)), assignment, perms, sessionDays).Scan(&expires))
+	check(q.scan(`insert into identities(token_hash,assignment_id,permissions,expires_at,seeded)
+		values($1,$2,$3,clock_timestamp()+make_interval(hours => $4),false) returning expires_at`,
+		hash([]byte(token)), assignment, perms, sessionHours).Scan(&expires))
 	q.audit("", "", officer, "postAuthLogin", M{"reason": "session"})
 	return M{"token": token, "expiresAt": expires.UTC().Format(time.RFC3339)}
 }
 
-// Enroll creates or replaces the sign-in credential for an existing officer. It returns the
-// authenticator setup URI once. The caller must show it to the officer and must not log it.
+// authenticatorURI is encoded into the locally generated setup QR.
+func authenticatorURI(username, setupKey string) string {
+	return "otpauth://totp/KumariWorks:" + username + "?secret=" + setupKey + "&issuer=KumariWorks&algorithm=SHA1&digits=6&period=30"
+}
+
+// Enroll sets up a development fixture and returns its private manual setup key.
 func (a *App) Enroll(ctx context.Context, subject, username, password string) (string, error) {
+	if a.Mode != "test" {
+		return "", errors.New("CLI enrollment is available only in test mode")
+	}
 	if !usernamePattern.MatchString(username) {
 		return "", errors.New("username must be 3-64 characters: a-z, 0-9, dot, underscore or hyphen")
 	}
@@ -240,19 +258,20 @@ func (a *App) Enroll(ctx context.Context, subject, username, password string) (s
 	if _, err := rand.Read(secret); err != nil {
 		return "", err
 	}
-	var uri string
+	var setupKey string
 	err = a.atomic(ctx, func(q *req) {
-		officer := q.str("select id::text from officers where subject=$1 and active", subject)
+		officer := q.str("select id::text from officers where subject=$1 and active and synthetic for update", subject)
+		require(q.str("select (not exists(select from officer_accounts where username=$1))::text", username) == "true", "Username is already in use")
 		sealed, e := seal(a.Secret, officer, secret)
 		check(e)
 		q.exec(`insert into credentials(officer_id,username,password_hash,totp_sealed,permissions) values($1,$2,$3,$4,$5)
 			on conflict (officer_id) do update set username=excluded.username,password_hash=excluded.password_hash,
 			totp_sealed=excluded.totp_sealed,permissions=excluded.permissions,last_step=-1,failures=0,locked_until=null,updated_at=now()`,
 			officer, username, hashed, sealed, perms)
-		b32 := base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(secret)
-		uri = "otpauth://totp/KumariWorks:" + username + "?secret=" + b32 + "&issuer=KumariWorks&algorithm=SHA1&digits=6&period=30"
+		setupKey = base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(secret)
+		q.exec("delete from identities where not seeded and assignment_id in (select id from assignments where officer_id=$1)", officer)
 	})
-	return uri, err
+	return setupKey, err
 }
 
 // parseSecretKey reads KW_SECRET_KEY. It must decode to exactly 32 bytes.

@@ -4,6 +4,7 @@ x-common: &common
   image: kumari-local:dev
   environment:
     DATABASE_URL: "postgres://kw:${KW_DB_PASSWORD:?run python scripts/setup.py}@db:5432/kw?sslmode=disable"
+    KW_SECRET_KEY: "${KW_SECRET_KEY:-}"
     KW_MODE: test
     KW_SOURCE_FILE: examples/works.csv
     KW_LISTEN: "0.0.0.0:8080"

@@ -1,5 +1,5 @@
 method,path,purpose,mode,permission,status,if_match,operation_id
-GET,/me,Resolve the bearer identity and permissions,all,read,200,False,getMe
+GET,/me,Resolve the bearer identity and permissions,all,self,200,False,getMe
 POST,/session/logout,Revoke this local token,all,self,200,False,postSessionLogout
 GET,/catalog,Load authorised labels and filter options,all,read,200,False,getCatalog
 GET,/dashboard,"Count distinct works, claims and tasks with freshness",all,read,200,False,getDashboard
@@ -65,7 +65,8 @@ POST,/interventions/preview,Compare current and hypothetical blocker resolution,
 GET,/interventions/{impactId},Retrieve projected impact and remaining blockers,all,plan,200,False,getInterventionsImpactid
 GET,/sources,View source health,all,source_read,200,False,getSources
 POST,/sources/{sourceId}/sync,Pull configured source only,all,ingest,202,False,postSourcesSourceidSync
-POST,/imports,Stage the kw.csv.v1 profile,all,ingest,202,False,postImports
+POST,/imports,"Stage CSV, JSON, XML or XLSX snapshots",all,ingest,202,False,postImports
+GET,/imports,List reviewed register batches,all,source_read,200,False,getImports
 GET,/imports/{importId},Preview data quality before publication,all,source_read,200,False,getImportsImportid
 GET,/imports/{importId}/issues,List stored issues for a staged batch,all,source_read,200,False,getImportsImportidIssues
 POST,/imports/{importId}/commit,Publish validated batch once,all,publish,202,True,postImportsImportidCommit
@@ -93,4 +94,12 @@ POST,/mobile/devices/{deviceId}/revoke,Remove registration,all,read,200,False,po
 GET,/mobile/changes,Fetch ordered work invalidations for local cache,all,read,200,False,getMobileChanges
 POST,/artifacts/{artifactId}/chunks,"Append at exact offset, verify at completion",all,upload,200,False,postArtifactsArtifactidChunks
 POST,/test/batch,Apply a synthetic CSV snapshot,test,test,200,False,postTestBatch
-POST,/auth/login,"Sign in with username, password and authenticator code. Returns a bearer session valid for 30 days.",all,public,200,False,postAuthLogin
+POST,/auth/login,"Sign in with username, password and authenticator code. Returns a bearer session with an eight-hour absolute and a 20-minute idle lifetime.",all,public,200,False,postAuthLogin
+POST,/auth/enrollment/start,Open an officer invitation. Returns the authenticator setup key and locally rendered QR PNG.,all,public,200,False,postAuthEnrollmentStart
+POST,/auth/enrollment/complete,Confirm the new password and first authenticator code using a single-use invitation.,all,public,200,False,postAuthEnrollmentComplete
+GET,/identity/options,"List the approved roles, blocks and schemes.",all,identity_admin,200,False,getIdentityOptions
+GET,/identity/officers,List managed officer accounts.,all,identity_admin,200,False,getIdentityOfficers
+POST,/identity/officers,Provision an officer account pending enrollment.,all,identity_admin,201,False,postIdentityOfficers
+POST,/identity/officers/{officerId}/access,Change approved role or jurisdiction and revoke sessions.,all,identity_admin,200,True,postIdentityOfficersOfficeridAccess
+POST,/identity/officers/{officerId}/status,Suspend an officer or restore the account to pending enrollment.,all,identity_admin,200,True,postIdentityOfficersOfficeridStatus
+POST,/identity/officers/{officerId}/invite,Issue an initial or recovery invitation. The code is returned once and is never cached.,all,identity_admin,200,True,postIdentityOfficersOfficeridInvite

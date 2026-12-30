@@ -68,14 +68,17 @@ func (q *req) registry() any {
 		return q.one(conflictSQL+"where id=$1", id)
 	case "/assignments":
 		require(b["acting"] == true, "Only additional charge orders can be recorded")
+		input(get(b, "orderRef") != "IDENTITY" && get(b, "orderRef") != "LOCAL-ONLY", "Order reference is reserved")
+		require(q.str("select exists(select from officers where id=$1 and synthetic)::text", b["officerId"]) == "true",
+			"Use identity administration for managed officers")
 		if b["endsAt"] == nil {
 			fail(422, "ORDER", "Specify end of acting duty")
 		}
 		lo, _ := time.Parse(time.RFC3339, get(b, "startsAt"))
 		hi, _ := time.Parse(time.RFC3339, get(b, "endsAt"))
 		input(hi.After(lo), "Invalid dates")
-		require(q.str("select count(*)::text from assignments where officer_id=$1 and role_code=$2 and revoked_at is null", b["officerId"], b["role"]) != "0", "Existing role required")
-		id = q.str("insert into assignments(officer_id,role_code,valid_during,order_ref,scope,limit_paise,acting) values($1,$2,tstzrange($3,$4),$5,$6,$7,true) returning id::text", b["officerId"], b["role"], lo, hi, b["orderRef"], q.actingScope(b), b["limitPaise"])
+		scope, limit := q.actingScope(b, lo, hi)
+		id = q.str("insert into assignments(officer_id,role_code,valid_during,order_ref,scope,limit_paise,acting) values($1,$2,tstzrange($3,$4),$5,$6,$7,true) returning id::text", b["officerId"], b["role"], lo, hi, b["orderRef"], scope, limit)
 		return q.one(assignmentSQL+"where id=$1", id)
 	case "/assignments/{id}/revoke":
 		m := q.one(assignmentSQL+"where id=$1", id)

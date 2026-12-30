@@ -38,24 +38,24 @@ func TestRejectSnapshot(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if len(parseCSV(raw)) != 8 {
+	if len(parseRegister(raw)) != 8 {
 		t.Fatal("fixture")
 	}
 	for _, s := range []string{strings.Replace(string(raw), "KW-002", "KW-001", 1), strings.Replace(string(raw), ",800,500,", ",400,500,", 1), strings.Replace(string(raw), ",10000,", ",10001,", 1), "wrong,columns\n1,2"} {
-		expectsIssue(t, func() { parseCSV([]byte(s)) })
+		expectsIssue(t, func() { parseRegister([]byte(s)) })
 	}
 }
 
-// expectsDetail checks the exact message of a rejected CSV. The message names the row and never echoes its contents.
+// expectsDetail checks the exact message of a rejected register snapshot. The message names the row and never echoes its contents.
 func expectsDetail(t *testing.T, raw []byte, want string) {
 	t.Helper()
 	defer func() {
 		r := recover()
-		if is, ok := r.(issue); !ok || is.detail != want || strings.Contains(is.detail, "Canal bund") {
+		if is, ok := r.(issue); !ok || is.detail != want || strings.Contains(is.detail, "Canal bund") || strings.Contains(is.detail, "KW-001") {
 			t.Fatalf("got %v, want detail %q", r, want)
 		}
 	}()
-	parseCSV(raw)
+	parseRegister(raw)
 }
 func TestRejectedRowIsNamed(t *testing.T) {
 	raw, e := os.ReadFile("../../examples/works.csv")
@@ -73,11 +73,16 @@ func TestRejectedRowIsNamed(t *testing.T) {
 	}
 	// 160.25 m at 1 paisa per metre is not whole paise.
 	expectsDetail(t, edit(5, ",160,0,0,90000,", ",160.25,0,0,1,"), "Row 5: Amount needs review for precision or range")
-	expectsDetail(t, edit(3, "KW-002,", "KW-001,"), "Row 3: Duplicate work KW-001")
-	// A short record is a syntax error at its own line.
+	// Duplicate work codes are rejected without echoing the code.
+	expectsDetail(t, edit(3, "KW-002,", "KW-001,"), "Row 3: Duplicate work code")
+	// A short record reports the first missing field at its CSV line (FieldsPerRecord = -1 preserves incomplete staging).
 	lines := strings.Split(string(raw), "\n")
 	lines[3] = "KW-003,short"
-	expectsDetail(t, []byte(strings.Join(lines, "\n")), "Row 4: malformed CSV")
+	expectsDetail(t, []byte(strings.Join(lines, "\n")), "Row 4: Missing block")
+	// A syntax/quoting error is reported as malformed CSV at its own line.
+	malformed := strings.Split(string(raw), "\n")
+	malformed[3] = "KW-003,\"bad\"trailing"
+	expectsDetail(t, []byte(strings.Join(malformed, "\n")), "Row 4: malformed CSV")
 }
 func TestRevision(t *testing.T) {
 	a := func(s string) M { return M{"lines": []M{{"qty": s, "lotId": "A"}}} }

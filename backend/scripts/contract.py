@@ -1,6 +1,7 @@
 import yaml,json,csv
+from copy import deepcopy
 a=yaml.safe_load(open('api/target.yaml',encoding='utf-8'))
-a['info']={'title':'Kumari Works | Local reference API','version':'0.2.0','description':'Synthetic test and read-only pilot profiles. Permission and mode applied per operation. No government endpoints. See docs/handbook.md for constraints. Use bearer + Idempotency-Key on writes.'}
+a['info']={'title':'Kumari Works | Local reference API','version':'0.2.0','description':'Synthetic development and HTTPS pilot profiles. Permission and mode applied per operation. No government endpoints. See docs/handbook.md for constraints. Use bearer + Idempotency-Key on writes.'}
 a['security']=[{'token':[]}];a['components']['securitySchemes']={'token':{'type':'http','scheme':'bearer'}}
 s=a['components']['schemas'];s['Viewer']['required'].remove('csrfToken')
 del s['Viewer']['properties']['csrfToken']
@@ -9,8 +10,28 @@ s['Task']['properties']['note']={'type':'string'}
 s['Alert']['properties']['recipientAssignmentId']['description']='Recipient at issue'
 s['Evidence']['properties']['capture']={'type':'object','properties':{'latitude':{'type':'number','minimum':-90,'maximum':90},'longitude':{'type':'number','minimum':-180,'maximum':180},'accuracyM':{'type':'number','minimum':0},'capturedAt':{'type':'string','format':'date-time'}},'additionalProperties':False,'required':['latitude','longitude','accuracyM','capturedAt']}
 s['postEvidenceBody']['properties']['capture']=s['Evidence']['properties']['capture']
-s['Upload']['properties']['mime']['enum'].remove('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-s['postImportsBody']['properties']['format']['enum'].remove('xlsx')
+s['Upload']['properties']['mime']['enum'].append('application/xml')
+s['postImportsBody']['properties']['format']['enum'].append('xml')
+s['Import']['properties']['state']['enum'].append('incomplete')
+s['Import']['properties'].update(fileName={'type':'string'}, createdAt={'type':'string','format':'date-time'},
+                                  previewRows={'type':'array','maxItems':10,'items':{'type':'object'}})
+s['ImportPage']=deepcopy(s['RowIssuePage'])
+s['ImportPage']['properties']['items']['items']={'$ref':'#/components/schemas/Import'}
+s['Task']['properties'].update(localTask={'type':'boolean'},ownerRole={'type':'string'})
+s['Claim']['properties']['evidenceIds']={'type':'array','items':{'type':'string','format':'uuid'}}
+s['Measurement']['properties']['currentVerification']={'type':'boolean'}
+s['Catalog']['properties']['assignments']={'type':'array','items':{
+    'type':'object','additionalProperties':False,'required':['id','role','displayName'],
+    'properties':{'id':{'type':'string','format':'uuid'},'role':{'type':'string'},'displayName':{'type':'string'}}}}
+for amount in ('remainingPaise','allocatedPaise'):
+    s['LedgerEvent']['properties'][amount]=s['LedgerEvent']['properties']['amountPaise']
+progress={k:s['Work']['properties'][k] for k in ('id','code','name','blockId','scheme','physicalBps','freshness')}
+progress['eligibility']=s['Decision']['properties']['state']
+for stage in ('physical','measured','verified','quality','submitted','approved','paid'):
+    progress[stage]={'type':'boolean'}
+s['WorkProgress']={'type':'object','additionalProperties':False,'properties':progress,'required':list(progress)}
+s['Dashboard']['properties']['progress']={'type':'array','items':{'$ref':'#/components/schemas/WorkProgress'},
+    'description':'One row per visible work. Physical completion, positive measurement, current independent check, QC accepted or exempt, submitted or approved claim, approval, and full undisputed settlement of all approved claims.'}
 s['Artifact']['properties']['receivedBytes']={'type':'integer'}
 s['Upload']['properties']['bytes'].update(minimum=1,maximum=8388608)
 s['Ticket']['properties']['url']={'type':'string'}
@@ -50,11 +71,75 @@ extra('get','/artifacts/{artifactId}/content','download','','Binary','Read autho
 extra('post','/test/batch','test','Batch','Result','Apply a synthetic CSV snapshot','test')
 s['LoginBody']={'type':'object','properties':{'username':{'type':'string','pattern':'^[a-z0-9._-]{3,64}$'},'password':{'type':'string','minLength':12,'maxLength':1024},'code':{'type':'string','pattern':'^[0-9]{6}$'}},'required':['username','password','code'],'additionalProperties':False}
 s['Session']={'type':'object','properties':{'token':{'type':'string','minLength':32,'maxLength':200},'expiresAt':{'type':'string','format':'date-time'}},'required':['token','expiresAt'],'additionalProperties':False}
-extra('post','/auth/login','public','LoginBody','Session','Sign in with username, password and authenticator code. Returns a bearer session valid for 30 days.')
+extra('post','/auth/login','public','LoginBody','Session','Sign in with username, password and authenticator code. Returns a bearer session with an eight-hour absolute and a 20-minute idle lifetime.')
 paths['/auth/login']['post']['parameters']=[]
 paths['/auth/login']['post']['security']=[]
+# Identity setup and administration. Only the bearer/session and invitation endpoints return access material.
+def identity_schema(p,required=None):
+ return {'type':'object','properties':p,'required':list(p) if required is None else required,'additionalProperties':False}
+def identity_ref(name):
+ return {'$ref':'#/components/schemas/'+name}
+invitation={'type':'string','pattern':'^[A-Za-z0-9_-]{43}$'}
+timestamp={'type':'string','format':'date-time'}
+uid={'type':'string','format':'uuid'}
+reason={'type':'string','minLength':1,'maxLength':500,'pattern':r'\S'}
+version={'type':'integer','minimum':1}
+state={'enum':['pending','active','suspended']}
+display={'type':'string','minLength':1,'maxLength':120,'pattern':r'\S'}
+roles=['acc','ae','aee','bdo','col','data','os','pd','prep','qc','review','vp']
+access={'role':{'enum':roles},'district':{'type':'boolean'},
+        'blockIds':{'type':'array','maxItems':100,'uniqueItems':True,'items':uid},
+        'schemes':{'type':'array','maxItems':100,'uniqueItems':True,'items':{'type':'string','minLength':1,'maxLength':100}},
+        'limitPaise':{'type':'integer','minimum':0,'maximum':9007199254740991}}
+optional_limit=list(access)[:-1]
+login=s['LoginBody']['properties']
+s['EnrollmentInvitation']=identity_schema({'invitation':invitation,'expiresAt':timestamp})
+s['EnrollmentStart']=identity_schema({'invitation':invitation})
+s['EnrollmentSetup']=identity_schema({'username':login['username'],
+  'setupKey':{'type':'string','pattern':'^[A-Z2-7]{32}$'},'qrPng':{'type':'string','contentEncoding':'base64','contentMediaType':'image/png'},'expiresAt':timestamp})
+s['EnrollmentComplete']=identity_schema({'invitation':invitation,'password':login['password'],'code':login['code']})
+s['EnrollmentActivated']=identity_schema({'activated':{'const':True}})
+s['OfficerCreate']=identity_schema({**access,'username':login['username'],'displayName':display},optional_limit+['username','displayName'])
+s['OfficerAccess']=identity_schema({**access,'reason':reason},optional_limit+['reason'])
+s['OfficerStatus']=identity_schema({'action':{'enum':['suspend','restore']},'reason':reason})
+s['OfficerInvitation']=identity_schema({'kind':{'enum':['enrollment','recovery']},'reason':reason})
+s['OfficerAccount']=identity_schema({**s['OfficerCreate']['properties'],'id':uid,'version':version,'status':state},
+    s['OfficerCreate']['required']+['id','version','status'])
+s['OfficerAccountPage']=identity_schema({'items':{'type':'array','items':identity_ref('OfficerAccount')},
+    'asOf':timestamp,'total':{'type':'integer','minimum':0},'nextCursor':{'type':'string'}},['items','asOf','total'])
+s['IdentityOptions']=identity_schema({
+  'roles':{'type':'array','items':identity_schema({'code':access['role'],'name':display})},
+  'blocks':{'type':'array','items':identity_schema({'id':uid,'name':display})},
+  'schemes':{'type':'array','items':access['schemes']['items']}})
+for suffix,body,result,summary in [
+ ('start','EnrollmentStart','EnrollmentSetup','Open an officer invitation. Returns the authenticator setup key and locally rendered QR PNG.'),
+ ('complete','EnrollmentComplete','EnrollmentActivated','Confirm the new password and first authenticator code using a single-use invitation.')]:
+ path='/auth/enrollment/'+suffix
+ extra('post',path,'public',body,result,summary)
+ paths[path]['post'].update(parameters=[],security=[],**{'x-sensitive':True})
+extra('get','/identity/options','identity_admin','','IdentityOptions','List the approved roles, blocks and schemes.')
+extra('get','/identity/officers','identity_admin','','OfficerAccountPage','List managed officer accounts.')
+paths['/identity/officers']['get']['parameters']=[
+ {'in':'query','name':'limit','schema':{'type':'integer','minimum':1,'maximum':100,'default':25}},
+ {'in':'query','name':'cursor','schema':{'type':'string'}}]
+extra('post','/identity/officers','identity_admin','OfficerCreate','OfficerAccount','Provision an officer account pending enrollment.')
+create=paths['/identity/officers']['post']['responses']
+create['201']=create.pop('200')
+create['default']=create.pop('default')
+for suffix,body,result,summary in [
+ ('access','OfficerAccess','OfficerAccount','Change approved role or jurisdiction and revoke sessions.'),
+ ('status','OfficerStatus','OfficerAccount','Suspend an officer or restore the account to pending enrollment.'),
+ ('invite','OfficerInvitation','EnrollmentInvitation','Issue an initial or recovery invitation. The code is returned once and is never cached.')]:
+ path='/identity/officers/{officerId}/'+suffix
+ extra('post',path,'identity_admin',body,result,summary)
+ op=paths[path]['post']
+ op['parameters'].append({'in':'header','name':'If-Match','required':True,'schema':{'type':'string'}})
+ if suffix=='invite':
+  op['x-sensitive']=True
+paths['/me']['get']['x-permission']='self'
 rows=[];defs={};routes=[]
-paths['/imports']['post']['summary']='Stage the kw.csv.v1 profile'
+extra('get','/imports','source_read','','ImportPage','List reviewed register batches')
+paths['/imports']['post']['summary']='Stage CSV, JSON, XML or XLSX snapshots'
 paths['/exports']['post']['summary']='Create a district CSV'
 paths['/artifacts/{artifactId}/download']['post']['summary']='Return an authenticated content path'
 paths['/me']['get']['summary']='Resolve the bearer identity and permissions'
@@ -95,6 +180,7 @@ for path,methods in list(paths.items()):
   defs['result'+x['operationId']]=out
   rows.append([m.upper(),path,x['summary'],x['x-mode'],x['x-permission'],code,any(v['name']=='If-Match' for v in x['parameters']),x['operationId']])
   routes.append(dict(Method=m.upper(),Path=path,Name=x['operationId'],Mode=x['x-mode'],Perm=x['x-permission'],Status=int(code),Lock=any(v['name']=='If-Match' for v in x['parameters']),Input=bool(inp)))
+  if x.get('x-sensitive'):routes[-1]['Sensitive']=True
 json.dump(dict(routes=routes,schemas={'components':{'schemas':s},'operations':defs}),open('internal/service/routes.json','w'),sort_keys=True)
 class D(yaml.SafeDumper):
  def ignore_aliases(self,x):return True

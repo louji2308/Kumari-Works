@@ -1,9 +1,9 @@
 package service
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -88,34 +88,48 @@ func (q *req) workID(id string) string {
 // workArg reads a work identifier from a body field.
 func (q *req) workArg(m M, key string) string { return q.workID(get(m, key)) }
 
-// actingScope sets the scope of an additional-charge order. An order can narrow reach with blockIds or
-// schemes. Without them it inherits the scope of the officer's base assignment for the same role.
-// District reach is never granted by an order alone.
-func (q *req) actingScope(b M) M {
-	out := M{}
-	if ids, ok := b["blockIds"].([]any); ok {
-		out["blockIds"] = []string{}
-		for _, v := range ids {
-			s, ok := v.(string)
-			input(ok, "blockIds must be work block identifiers")
-			_, e := uuid.Parse(s)
-			input(e == nil, "blockIds must be UUIDs")
-			out["blockIds"] = append(out["blockIds"].([]string), s)
+// A delegation may narrow each dimension independently. The request schema
+// requires both arrays, so an empty selection means inherit that dimension.
+func (q *req) actingScope(b M, start, end time.Time) (M, any) {
+	bases := q.all(`select jsonb_build_object('scope',scope,'limit',limit_paise)
+		from assignments where officer_id=$1 and role_code=$2 and not acting
+		and revoked_at is null and valid_during @> tstzrange($3,$4)`,
+		b["officerId"], b["role"], start, end)
+	require(len(bases) == 1, "Select one base duty covering this entire order")
+	base := bases[0]
+	scope := base["scope"].(M)
+	district := scope["district"] == true
+	require(district || scope["blockIds"] != nil || scope["schemes"] != nil, "Base duty has no work scope")
+	for _, key := range []string{"blockIds", "schemes"} {
+		requested := list(b[key])
+		if len(requested) == 0 {
+			continue
 		}
-	}
-	if sc, ok := b["schemes"].([]any); ok {
-		out["schemes"] = []string{}
-		for _, v := range sc {
-			s, ok := v.(string)
-			input(ok && s != "", "schemes must be scheme codes")
-			out["schemes"] = append(out["schemes"].([]string), s)
+		if !district && scope[key] != nil {
+			allowed := map[any]bool{}
+			for _, value := range list(scope[key]) {
+				allowed[value] = true
+			}
+			for _, value := range requested {
+				require(allowed[value], "Order exceeds base duty scope")
+			}
 		}
+		delete(scope, "district")
+		scope[key] = requested
 	}
-	if len(out) > 0 {
-		return out
+	limit := base["limit"]
+	if b["limitPaise"] != nil {
+		require(limit == nil || num(b["limitPaise"]) <= num(limit), "Order exceeds base duty limit")
+		limit = b["limitPaise"]
 	}
-	base := q.str("select coalesce((select scope::text from assignments where officer_id=$1 and role_code=$2 and revoked_at is null and not acting order by id limit 1),'{}')", b["officerId"], b["role"])
-	var inherited M
-	check(json.Unmarshal([]byte(base), &inherited))
-	return inherited
+	return scope, limit
+}
+
+// A NULL limit is unrestricted. An explicit zero must reject positive amounts.
+func (q *req) requireLimit(amount int) {
+	var allowed bool
+	check(q.scan("select limit_paise is null or limit_paise >= $2 from assignments where id=$1", q.assignment, amount).Scan(&allowed))
+	if !allowed {
+		fail(403, "LIMIT", "Amount exceeds assignment authority")
+	}
 }

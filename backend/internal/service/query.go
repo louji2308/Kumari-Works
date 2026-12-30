@@ -7,15 +7,15 @@ import (
 	"strings"
 )
 
-const taskSQL = `select jsonb_strip_nulls(jsonb_build_object('id',t.id,'workId',work_id,'claimId',claim_id,'stage',stage,'state',state,'version',version,'ownerAssignmentId',owner,'recipientId',recipient,'action',action,'enteredAt',entered_at,'dueAt',due_at,'exitedAt',exited_at,'elapsedSeconds',greatest(0,extract(epoch from coalesce(exited_at,$1)-entered_at)::bigint),'chargeableSeconds',greatest(0,extract(epoch from coalesce(exited_at,$1)-entered_at)::bigint),'late',exited_at is null and due_at<$1,'blockers','[]'::jsonb,'allowedActions','[]'::jsonb)) from task_api t `
-const claimSQL = `select jsonb_strip_nulls(jsonb_build_object('id',c.id,'version',c.version,'number',claim_no,'workIds',array[c.work_id],'billType',bill_type,'payeeRef',payee_ref,'agreementIds',array[i.agreement_id],'phase',phase,'revision',revision,'lines',jsonb_build_array(jsonb_build_object('lotId',l.id,'qty',a.amount::text)),'grossPaise',gross,'netPaise',net,'reservationState',a.state,'allowedActions','[]'::jsonb)) from claims c join allocations a on c.id=a.claim_id join lots l on l.id=a.lot_id join items i on i.id=l.item_id `
+const taskSQL = `select jsonb_strip_nulls(jsonb_build_object('id',t.id,'workId',work_id,'claimId',claim_id,'stage',stage,'state',state,'version',version,'localTask',local_task,'ownerRole',role_code,'ownerAssignmentId',owner,'recipientId',recipient,'action',action,'enteredAt',entered_at,'dueAt',due_at,'exitedAt',exited_at,'elapsedSeconds',greatest(0,extract(epoch from coalesce(exited_at,$1)-entered_at)::bigint),'chargeableSeconds',greatest(0,extract(epoch from coalesce(exited_at,$1)-entered_at)::bigint),'late',exited_at is null and due_at<$1,'blockers','[]'::jsonb,'allowedActions','[]'::jsonb)) from task_api t `
+const claimSQL = `select jsonb_strip_nulls(jsonb_build_object('id',c.id,'version',c.version,'evidenceIds',(select body->'evidenceIds' from claim_revisions r where r.claim_id=c.id and r.revision=c.revision),'number',claim_no,'workIds',array[c.work_id],'billType',bill_type,'payeeRef',payee_ref,'agreementIds',array[i.agreement_id],'phase',phase,'revision',revision,'lines',jsonb_build_array(jsonb_build_object('lotId',l.id,'qty',a.amount::text)),'grossPaise',gross,'netPaise',net,'reservationState',a.state,'allowedActions','[]'::jsonb)) from claims c join allocations a on c.id=a.claim_id join lots l on l.id=a.lot_id join items i on i.id=l.item_id `
 const moneySQL = `select jsonb_build_object('id',id,'version',version,'claimId',claim_id,'netPaise',net,'confirmedPaise',confirmed_net+reversed,'reversedPaise',reversed,'outstandingPaise',greatest(net-confirmed_net,0),'excessPaise',greatest(confirmed_net-net,0),'state',case when disputed or confirmed_net>net then 'disputed' when net=confirmed_net then 'settled' when reversed>0 then 'reopened' when confirmed_net>0 then 'partial' else 'awaiting' end) from money_api `
 const assignmentSQL = `select jsonb_strip_nulls(jsonb_build_object('id',id,'version',version,'officerId',officer_id,'role',role_code,'blockIds',coalesce(scope->'blockIds','[]'::jsonb),'schemes',coalesce(scope->'schemes','[]'::jsonb),'limitPaise',limit_paise,'endsAt',upper(valid_during),'startsAt',lower(valid_during),'orderRef',order_ref,'acting',acting,'revoked',revoked_at is not null)) from assignments `
 const evidenceSQL = `select jsonb_strip_nulls(jsonb_build_object('id',id,'version',version,'workId',work_id,'claimId',claim_id,'itemId',item_id,'artifactId',artifact_id,'revision',revision,'kind',kind,'state',state,'reason',reason,'supersedesId',supersedes,'capture',(select metadata->'capture' from artifacts where id=artifact_id))) from evidence `
 const measurementSQL = `select jsonb_strip_nulls(jsonb_build_object('id',m.id,'version',m.version,'entry',entry,'state',m.state,'checkerId',checked_by,'lotIds',array[l.id])) from measurements m join lots l on m.item_id=l.item_id `
 const alertSQL = `select jsonb_strip_nulls(jsonb_build_object('id',id,'version',version,'taskId',task_id,'recipientAssignmentId',recipient,'tier',tier,'reason',details->>'reason','dueAt',details->>'dueAt','status',state,'expectedResolution',details->>'expectedResolution')) from alerts `
 const jobSQL = `select jsonb_strip_nulls(jsonb_build_object('id',id,'kind',kind,'state',state,'resourceIds',details->'resourceIds','errorCode',details->>'errorCode','createdAt',created_at)) from jobs `
-const eventSQL = `select jsonb_strip_nulls(jsonb_build_object('id',id,'entityId',entity_id,'type',action,'at',at_time,'actorRef',actor_ref,'requestId',request_id,'reason',left(coalesce(nullif(body->>'reason',''),nullif(body->>'note',''),action),500),'references','[]'::jsonb)) from audit `
+const eventSQL = `select jsonb_strip_nulls(jsonb_build_object('id',id,'entityId',entity_id,'type',action,'at',at_time,'actorRef',actor_ref,'requestId',request_id,'reason',left(coalesce(nullif(body->>'reason',''),nullif(body->>'note',''),nullif(body->>'remarks',''),(select string_agg(concat_ws(' / ',d->>'field',d->>'reason'),', ') from jsonb_array_elements(body->'defects') d),action),500),'references','[]'::jsonb)) from audit `
 
 func (q *req) task(id string) M {
 	t := q.one(taskSQL+"where t.id=$2", q.now, id)
@@ -48,7 +48,7 @@ func (q *req) feeds() []M {
 	return q.all(`select jsonb_strip_nulls(jsonb_build_object('sourceId',id,'source',code,'lastSuccess',last_success,'completeThrough',complete_through,'cursor',cursor_token,'degradedSince',degraded_since,'lastErrorCode',last_error_code,'state',case when status in ('degraded','conflict') then status when complete_through < $1::timestamptz-make_interval(hours => (select freshness_hours from runtime)) then 'stale' else status end)) from sources`, q.now)
 }
 func (q *req) works(query bool) []M {
-	a := q.all(`select jsonb_strip_nulls(jsonb_build_object('id',w.id,'version',w.version,'code',w.code,'name',labels->>'en','blockId',w.block_id,'scheme',w.scheme,'estimatePaise',w.estimate,'physicalBps',progress_bps,'physicalState',physical_state,'basis',s.row_data->>'basis','contractState',contract_state,'retentionState','unknown','maintenanceState','unknown','activeTaskIds',array(select t.id from task_api t where t.work_id=w.id and exited_at is null order by t.due_at,t.id),'primaryStage',(select t.stage from task_api t where t.work_id=w.id and exited_at is null order by t.due_at,t.id limit 1),'allowedActions','[]'::jsonb,'freshness',jsonb_build_object('sourceId',s.source_id,'source','register','completeThrough',s.updated_at,'state',case when updated_at < $1::timestamptz-interval '48 hours' then 'stale' when row_data->>'registerComplete'='false' then 'missing' else 'current' end))) from works w join source_snapshots s on s.work_id=w.id where kw.visible_work(w.id) order by w.code`, q.now)
+	a := q.all(`select jsonb_strip_nulls(jsonb_build_object('id',w.id,'version',w.version,'code',w.code,'name',labels->>'en','blockId',w.block_id,'scheme',w.scheme,'estimatePaise',w.estimate,'physicalBps',progress_bps,'physicalState',physical_state,'basis',s.row_data->>'basis','contractState',contract_state,'retentionState','unknown','maintenanceState','unknown','activeTaskIds',array(select t.id from task_api t where t.work_id=w.id and exited_at is null order by t.due_at,t.id),'primaryStage',(select t.stage from task_api t where t.work_id=w.id and exited_at is null order by t.due_at,t.id limit 1),'allowedActions','[]'::jsonb,'freshness',jsonb_build_object('sourceId',s.source_id,'source','register','completeThrough',s.updated_at,'state',case when row_data->>'registerComplete'='false' then 'missing' when f.status='conflict' then 'conflict' when s.updated_at < $1::timestamptz-make_interval(hours => (select freshness_hours from runtime)) then 'stale' else f.status end))) from works w join source_snapshots s on s.work_id=w.id join sources f on f.id=s.source_id where kw.visible_work(w.id) order by w.code`, q.now)
 	if !query {
 		return a
 	}
@@ -184,13 +184,36 @@ func (q *req) register(kind string) any {
 			inc(g, "overdueTasks", 1)
 		}
 	}
+	// Derive billing milestones from current phases and net matches. A reversal
+	// reopens settlement without erasing approval or physical progress.
+	billing := map[string]M{}
+	for _, b := range q.all(`select jsonb_build_object(
+        'work',c.work_id,
+        'submitted',bool_or(c.phase in ('submitted','approved')),
+        'approved',bool_or(c.phase='approved'),
+        'paid',coalesce(bool_and(coalesce(m.confirmed_net=m.net and not m.disputed,false))
+                        filter(where c.phase='approved'),false))
+        from claims c left join money_api m on m.claim_id=c.id
+        where kw.visible_work(c.work_id) group by c.work_id`) {
+		billing[get(b, "work")] = b
+	}
+	progress := make([]M, 0, len(chosen))
 	for _, m := range chosen {
 		w := get(m, "id")
 		workByID[w] = m
 		if m["physicalState"] == "ongoing" {
 			inc(totals, "ongoingWorks", 1)
 		}
-		dec := q.calculate(w)
+		row := M{}
+		for _, key := range []string{"id", "code", "name", "scheme", "blockId", "physicalBps", "freshness"} {
+			row[key] = m[key]
+		}
+		for _, key := range []string{"submitted", "approved", "paid"} {
+			row[key] = billing[w][key] == true
+		}
+		dec := q.calculateProgress(w, row)
+		row["eligibility"] = dec["state"]
+		progress = append(progress, row)
 		if dec["state"] == "eligible_unbilled" {
 			inc(totals, "eligibleUnbilled", 1)
 			inc(totals, "unbilledPaise", num(dec["grossPaise"]))
@@ -252,6 +275,7 @@ func (q *req) register(kind string) any {
 		groups = append(groups, counts[k])
 	}
 	totals["groups"] = groups
+	totals["progress"] = progress
 	return totals
 }
 func (q *req) read() any {
@@ -277,8 +301,15 @@ func (q *req) read() any {
 		m["assignmentIds"] = []string{q.assignment}
 		return m
 	case "/catalog":
-		m := M{"blocks": q.all("select jsonb_build_object('id',id,'code',code,'en',code) from blocks order by code")}
-		for n, sql := range map[string]string{"schemes": "select distinct scheme from works", "roles": "select distinct role_code from assignments", "stages": "select distinct stage from tasks", "reasons": "select distinct reason from intervals"} {
+		m := M{"blocks": q.all("select jsonb_build_object('id',id,'code',code,'en',code) from blocks b where exists(select from works w where w.block_id=b.id and kw.visible_work(w.id)) order by code")}
+		m["assignments"] = q.all(`select jsonb_build_object('id',a.id,'displayName',o.display_name,'role',a.role_code)
+            from assignments a join officers o on o.id=a.officer_id
+            where o.active and a.revoked_at is null and a.valid_during @> now()
+            and exists(select from identities i where i.assignment_id=a.id)
+            and (kw.is_district() or exists(select from works w where kw.visible_work(w.id)
+                and kw.assignment_visible_work(w.id,a.id)))
+            order by o.display_name,a.id`)
+		for n, sql := range map[string]string{"schemes": "select distinct scheme from works where kw.visible_work(id)", "roles": "select distinct role_code from assignments", "stages": "select distinct stage from tasks", "reasons": "select distinct reason from intervals"} {
 			m[n] = q.all(fmt.Sprintf("select jsonb_build_object('id',md5(x)::uuid,'code',x,'en',x) from (%s) t(x) order by x", sql))
 		}
 		return m
@@ -316,7 +347,14 @@ func (q *req) read() any {
 	case "/works/{workId}/claims":
 		return q.pg(q.all(claimSQL+"where c.work_id=$1 order by c.id", id))
 	case "/works/{workId}/measurements":
-		return q.pg(q.all(measurementSQL+"where m.entry->>'workId'=$1 order by m.id", id))
+		rows := q.all(measurementSQL+"where m.entry->>'workId'=$1 order by m.id", id)
+		if len(rows) > 0 {
+			x := q.snapshot(id)["row"].(M)
+			for _, row := range rows {
+				row["currentVerification"] = q.verifiedNow(id, x, d(x["measuredQty"]), get(row, "id"))
+			}
+		}
+		return q.pg(rows)
 	case "/works/{workId}/evidence":
 		return q.pg(q.all(evidenceSQL+"where work_id=$1 order by id", id))
 	case "/works/{workId}/history":
@@ -353,11 +391,16 @@ func (q *req) read() any {
 		m := q.settlement(id)
 		return M{"number": "TEST-" + id, "claimId": id, "asOf": q.now, "netPaise": m["netPaise"], "confirmedNetPaise": num(m["confirmedPaise"]) - num(m["reversedPaise"]), "balancePaise": m["outstandingPaise"], "state": m["state"], "official": false}
 	case "/claims/{claimId}/transactions", "/payments/unmatched":
-		return q.pg(q.all(`select jsonb_strip_nulls(jsonb_build_object('id',l.id,'kind',kind,'amountPaise',amount,'externalRef',event_ref,'originalId',original,'at',at_time,'status',case when $1='' then 'unmatched' else 'matched' end)) from ledger l where (($1='' and kw.is_district() and amount>coalesce((select sum(m.amount) from matches m where m.event_id=l.id),0)) or ($1<>'' and exists(select from matches m join settlements s on s.id=m.settlement_id where m.event_id=l.id and s.claim_id::text=$1))) and at_time>=coalesce(nullif($2,'')::timestamptz,'-infinity') and at_time<=coalesce(nullif($3,'')::timestamptz,'infinity') order by at_time,l.id`, id, v.Get("from"), v.Get("to")))
+		return q.pg(q.all(`select jsonb_strip_nulls(jsonb_build_object('id',l.id,'kind',kind,'amountPaise',amount,
+        'remainingPaise',case when $1='' then amount-coalesce((select sum(m.amount) from matches m where m.event_id=l.id),0) end,
+        'allocatedPaise',case when $1<>'' then (select sum(m.amount) from matches m join settlements s on s.id=m.settlement_id where m.event_id=l.id and s.claim_id::text=$1) end,
+        'externalRef',event_ref,'originalId',original,'at',at_time,'status',case when $1='' then 'unmatched' else 'matched' end)) from ledger l where (($1='' and kw.is_district() and amount>coalesce((select sum(m.amount) from matches m where m.event_id=l.id),0)) or ($1<>'' and exists(select from matches m join settlements s on s.id=m.settlement_id where m.event_id=l.id and s.claim_id::text=$1))) and at_time>=coalesce(nullif($2,'')::timestamptz,'-infinity') and at_time<=coalesce(nullif($3,'')::timestamptz,'infinity') order by at_time,l.id`, id, v.Get("from"), v.Get("to")))
+	case "/imports":
+		return q.pg(q.all(importSQL + " where artifact_id is not null and kw.is_district() order by created_at desc,id"))
 	case "/imports/{importId}":
-		return q.one("select jsonb_build_object('id',id,'version',version,'source','register','state',state,'artifactId',artifact_id,'validRows',summary->'rows','invalidRows',0,'checksum',checksum) from batches where id=$1 and artifact_id is not null", id)
+		return q.one(importSQL+" where id=$1 and artifact_id is not null and kw.is_district()", id)
 	case "/imports/{importId}/issues":
-		return q.pg(q.all("select jsonb_array_elements(issues) from batches where id=$1", id))
+		return q.pg(q.all("select jsonb_array_elements(issues) from batches where id=$1 and kw.is_district()", id))
 	case "/mobile/changes":
 		n := 0
 		if v.Get("since") != "" {
