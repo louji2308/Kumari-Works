@@ -1,4 +1,5 @@
 import yaml,json,csv
+from copy import deepcopy
 a=yaml.safe_load(open('api/target.yaml',encoding='utf-8'))
 a['info']={'title':'Kumari Works | Local reference API','version':'0.2.0','description':'Synthetic test and read-only pilot profiles. Permission and mode applied per operation. No government endpoints. See docs/handbook.md for constraints. Use bearer + Idempotency-Key on writes.'}
 a['security']=[{'token':[]}];a['components']['securitySchemes']={'token':{'type':'http','scheme':'bearer'}}
@@ -9,8 +10,28 @@ s['Task']['properties']['note']={'type':'string'}
 s['Alert']['properties']['recipientAssignmentId']['description']='Recipient at issue'
 s['Evidence']['properties']['capture']={'type':'object','properties':{'latitude':{'type':'number','minimum':-90,'maximum':90},'longitude':{'type':'number','minimum':-180,'maximum':180},'accuracyM':{'type':'number','minimum':0},'capturedAt':{'type':'string','format':'date-time'}},'additionalProperties':False,'required':['latitude','longitude','accuracyM','capturedAt']}
 s['postEvidenceBody']['properties']['capture']=s['Evidence']['properties']['capture']
-s['Upload']['properties']['mime']['enum'].remove('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-s['postImportsBody']['properties']['format']['enum'].remove('xlsx')
+s['Upload']['properties']['mime']['enum'].append('application/xml')
+s['postImportsBody']['properties']['format']['enum'].append('xml')
+s['Import']['properties']['state']['enum'].append('incomplete')
+s['Import']['properties'].update(fileName={'type':'string'}, createdAt={'type':'string','format':'date-time'},
+                                  previewRows={'type':'array','maxItems':10,'items':{'type':'object'}})
+s['ImportPage']=deepcopy(s['RowIssuePage'])
+s['ImportPage']['properties']['items']['items']={'$ref':'#/components/schemas/Import'}
+s['Task']['properties'].update(localTask={'type':'boolean'},ownerRole={'type':'string'})
+s['Claim']['properties']['evidenceIds']={'type':'array','items':{'type':'string','format':'uuid'}}
+s['Measurement']['properties']['currentVerification']={'type':'boolean'}
+s['Catalog']['properties']['assignments']={'type':'array','items':{
+    'type':'object','additionalProperties':False,'required':['id','role','displayName'],
+    'properties':{'id':{'type':'string','format':'uuid'},'role':{'type':'string'},'displayName':{'type':'string'}}}}
+for amount in ('remainingPaise','allocatedPaise'):
+    s['LedgerEvent']['properties'][amount]=s['LedgerEvent']['properties']['amountPaise']
+progress={k:s['Work']['properties'][k] for k in ('id','code','name','blockId','scheme','physicalBps','freshness')}
+progress['eligibility']=s['Decision']['properties']['state']
+for stage in ('physical','measured','verified','quality','submitted','approved','paid'):
+    progress[stage]={'type':'boolean'}
+s['WorkProgress']={'type':'object','additionalProperties':False,'properties':progress,'required':list(progress)}
+s['Dashboard']['properties']['progress']={'type':'array','items':{'$ref':'#/components/schemas/WorkProgress'},
+    'description':'One row per visible work. Physical completion, positive measurement, current independent check, QC accepted or exempt, submitted or approved claim, approval, and full undisputed settlement of all approved claims.'}
 s['Artifact']['properties']['receivedBytes']={'type':'integer'}
 s['Upload']['properties']['bytes'].update(minimum=1,maximum=8388608)
 s['Ticket']['properties']['url']={'type':'string'}
@@ -54,7 +75,8 @@ extra('post','/auth/login','public','LoginBody','Session','Sign in with username
 paths['/auth/login']['post']['parameters']=[]
 paths['/auth/login']['post']['security']=[]
 rows=[];defs={};routes=[]
-paths['/imports']['post']['summary']='Stage the kw.csv.v1 profile'
+extra('get','/imports','source_read','','ImportPage','List reviewed register batches')
+paths['/imports']['post']['summary']='Stage CSV, JSON, XML or XLSX snapshots'
 paths['/exports']['post']['summary']='Create a district CSV'
 paths['/artifacts/{artifactId}/download']['post']['summary']='Return an authenticated content path'
 paths['/me']['get']['summary']='Resolve the bearer identity and permissions'

@@ -9,6 +9,13 @@ func action(path string) string { return path[strings.LastIndex(path, "/")+1:] }
 func (q *req) owner(role string) string {
 	return q.str("select id::text from assignments where role_code=$1 and revoked_at is null and valid_during @> now() order by acting,id limit 1", role)
 }
+func (q *req) requireDestination(work, assignment string) {
+	var eligible bool
+	check(q.scan(`select kw.assignment_visible_work($1, $2)
+		and exists(select from identities where assignment_id=$2)`, work, assignment).Scan(&eligible))
+	require(eligible, "Choose an active assignment with access to this work")
+}
+
 func (q *req) setStage(w, c, stage, summary string) {
 	key := w
 	if c != "" {
@@ -26,7 +33,10 @@ func (q *req) setStage(w, c, stage, summary string) {
 	}
 	role := map[string]string{"draft": "prep", "fix": "prep", "quality": "qc", "check": "aee", "measure": "ae", "inspection": "aee", "review": "review", "approve": "bdo", "change": "pd", "sync": "data", "credit": "acc", "partial": "acc", "reverse": "acc"}[stage]
 	due := q.stageDue(w, stage)
-	id := q.str("insert into tasks(obligation_id,claim_id,stage,state,owner,entered_at,due_at,action) values($1,nullif($2,'')::uuid,$3,'open',$4,$5,$6,$7) returning id::text", ob, c, stage, q.owner(role), q.now, due, summary)
+	owner := q.str(`select id::text from assignments
+		where role_code=$1 and kw.assignment_visible_work($2, id)
+		order by acting, (scope->>'district')::boolean desc nulls last, id limit 1`, role, w)
+	id := q.str("insert into tasks(obligation_id,claim_id,stage,state,owner,entered_at,due_at,action) values($1,nullif($2,'')::uuid,$3,'open',$4,$5,$6,$7) returning id::text", ob, c, stage, owner, q.now, due, summary)
 	q.audit(w, c, id, "TaskEntered", M{"reason": stage + " / " + summary})
 }
 func (q *req) claimCommand() any {
@@ -52,6 +62,7 @@ func (q *req) claimCommand() any {
 		}
 		cost := gross(qty, num(cover["ratePaise"]))
 		require(cost > 0, "Review zero value")
+		q.requireLimit(cost)
 		q.verifyEvidence(w, b["evidenceIds"])
 		id = q.str("insert into claims(work_id,creator,bill_type,payee_ref,phase,gross) values($1,$2,$3,$4,'draft',$5) returning id::text", w, q.user, b["billType"], b["payeeRef"], cost)
 		q.exec("insert into allocations values($1,$2,$3::text::numeric,'held')", id, line["lotId"], line["qty"])
@@ -73,6 +84,7 @@ func (q *req) claimCommand() any {
 	require(task["state"] == "open", "Task not open")
 	if verb != "cancel" && verb != "reject" {
 		q.requireAuthoritative()
+		q.requireLimit(num(m["grossPaise"]))
 		current := q.calculate(w)
 		require(has([]string{"eligible_unbilled", "reserved"}, get(current, "state")), "Review source or coverage before continuing")
 	}
@@ -123,7 +135,9 @@ func (q *req) taskCommand() any {
 	if verb == "follow-ups" {
 		due, _ := time.Parse(time.RFC3339, get(b, "dueAt"))
 		input(due.After(q.now), "Future date required")
-		ob := q.str("insert into obligations(work_id,scope_key,kind,state) values($1,$2,'followup','open') returning id::text", q.workArg(b, "workId"), uid())
+		work := q.workArg(b, "workId")
+		q.requireDestination(work, get(b, "assignmentId"))
+		ob := q.str("insert into obligations(work_id,scope_key,kind,state) values($1,$2,'followup','open') returning id::text", work, uid())
 		id = q.str("insert into tasks(obligation_id,stage,state,owner,entered_at,due_at,action,local_task) values($1,'review','open',$2,$3,$4,$5,true) returning id::text", ob, b["assignmentId"], q.now, due, b["note"])
 		q.audit(get(b, "workId"), "", id, "FollowUpCreated", b)
 		return q.task(id)
@@ -180,7 +194,8 @@ func (q *req) taskCommand() any {
 		if verb == "dispatch" {
 			dest = get(b, "destinationAssignmentId")
 		}
-		require(dest != get(t, "ownerAssignmentId") && q.str("select count(*)::text from assignments a join tasks t on t.id=$2 join assignments old on old.id=t.owner where a.id=$1 and old.role_code=a.role_code and exists(select from identities where assignment_id=a.id) and a.revoked_at is null and a.valid_during @> now()", dest, id) == "1", "Choose a different officer with the same valid duty")
+		q.requireDestination(w, dest)
+		require(dest != get(t, "ownerAssignmentId") && q.str("select count(*)::text from assignments a join tasks t on t.id=$2 join assignments old on old.id=t.owner where a.id=$1 and old.role_code=a.role_code", dest, id) == "1", "Choose a different officer with the same valid duty")
 		if verb == "dispatch" {
 			q.exec("update tasks set state='in_transit',recipient=$2 where id=$1", id, dest)
 		} else {
@@ -196,6 +211,7 @@ func (q *req) taskCommand() any {
 		dest := get(t, "ownerAssignmentId")
 		if verb == "escalations" {
 			dest = get(b, "assignmentId")
+			q.requireDestination(w, dest)
 		}
 		q.alert(id, dest, 0, q.now, get(b, "note"), q.key)
 		return q.job(verb, []string{id})
@@ -219,6 +235,7 @@ func (q *req) moneyCommand() any {
 	q.lock(m)
 	w := q.str("select work_id::text from claims where id=$1", c)
 	q.verifyEvidence(w, []any{b["evidenceId"]})
+	q.requireLimit(num(b["amountPaise"]))
 	q.exec("insert into matches(settlement_id,event_id,amount,reason) values($1,$2,$3,$4)", q.id, b["eventId"], num(b["amountPaise"]), b["reason"])
 	out := q.settlement(c)
 	stage := "partial"

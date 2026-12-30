@@ -1,6 +1,6 @@
-# Import guide · kw.csv.v1
+# Register ingestion · kw.csv.v1
 
-Use only fictitious data. The backend validates a complete batch atomically. Deliver UTF-8 CSV with one exact header row, 1–1,000 data rows and no blank cells. Fields have a 250-byte limit. Preserve identifiers as text in spreadsheets. Keep a single currency and one item per work. All values on a row need a consistent cut-off. A bill register containing unknown gaps must be marked incomplete.
+Use only fictitious data. The backend validates a complete batch atomically. The shared mapping accepts 1–1,000 complete works and up to 8 MiB per snapshot. See [the CSV template](../examples/works.csv). Fields have a 250-byte limit. Preserve identifiers as text in spreadsheets. Keep a single currency and one item per work. All values on a row need a consistent cut-off. A bill register containing unknown gaps must be marked incomplete.
 
 | Fields | Contract |
 |---|---|
@@ -22,17 +22,36 @@ Use only fictitious data. The backend validates a complete batch atomically. Del
 
 Quantities use up to six decimal places, fewer than 10^12 units. Use 0.25 for fractional quantities. Prior plus externally reserved quantity cannot exceed measured quantity. Products must be exact whole paise within 9,007,199,254,740,991. Avoid values near this limit. Portfolio aggregate bounds still require testing.
 
-## Three paths
+## Input profiles
 
-1. In a native test process select KW_SOURCE_FILE. Run kw sync. For a new row clone KW-001 as KW-NEW, update the synthetic work and agreement identifiers, enter 850 for measuredQty and 500 for coveredQty, leave the rate unchanged. Expect an additional ₹4,37,500. Missing rows do not delete prior works.
-2. Run `python scripts/mock-source.py examples/works.csv` in a separate terminal on the same host as native kw. Set `KW_SOURCE_URL=http://127.0.0.1:8090/snapshot.csv` and run kw sync or worker. The URL takes precedence over the file. A container's 127.0.0.1 refers to the container, so use the native method for this demo.
-3. Use data to reserve an import artifact with MIME text/csv and its exact byte length and SHA-256. PUT bytes or send chunks. POST imports with the register sourceId, artifactId, mappingVersion kw.csv.v1 and format csv. Read resourceIds[0] from the returned job. Inspect the matching import and its issues. Use pd to commit the exact checksum with If-Match. See tests/journey.py for all calls. A malformed batch can fail before preview. The issues route does not produce exhaustive per-cell diagnostics.
+CSV, JSON, XML, Excel and database snapshots go through one register parser. The mapping identifier stays `kw.csv.v1` for compatibility. Every work needs all 22 fields. Unknown or duplicate columns are rejected. Names ignore spaces, underscores and case. The aliases `workCode`, `workName`, `agreementRef` and `measurementBook` map to `code`, `name`, `agreement` and `bookRef`. Explicit `progressPercent`, `triggerPercent`, `estimateRupees` and `rateRupees` columns accept at most two decimal places and convert to basis points or paise. Keep measurements in the agreement unit.
 
-For Excel, install scripts/requirements.txt and run `python scripts/xlsx-to-csv.py examples/works.xlsx converted.csv`. Use a fresh output path. The offline helper handles one small, trusted worksheet with literal cells. Use dates as text. Review the converted CSV before uploading. Do not expose this utility as a network endpoint.
+| Input | Import format | Payload |
+|---|---|---|
+| CSV | `csv` | UTF-8, comma separated, one header row. The header determines the column order. |
+| JSON | `normalized_json` | One flat object or an array of flat objects. Keep identifiers as text. Use decimal strings for quantities to retain precision. |
+| XML | `xml` | UTF-8 `<works>` containing `<work>` elements with one child element per field. No attributes, nested data or custom entities. |
+| Excel | `xlsx` | [One literal worksheet](../examples/works.xlsx) with headers in A1–V1. Use text for dates and codes. No formulas, macros or external links. The archive must expand to at most 24 MiB. |
+
+### Reviewed upload
+
+In **Data sources**, sign in as `data` and choose a file. Check the preview and any issues. **Missing information** indicates a required field is absent, blank or null, including omitted trailing CSV fields. **Invalid data** covers malformed input, duplicates, invalid quantities and revision conflicts. Row numbers count records from one. Row zero identifies a file error. One issue per affected record is shown. Correct the file and stage a new batch. All publication is atomic.
+
+A different officer (`pd`) opens the review queue, checks the first ten canonical records and the original bytes, then publishes the checksum. The API rechecks the digest, the version and the latest source state. Repeating an identical upload finds the existing batch. Downloaded files contain original, untrusted bytes. Restrict uploads to synthetic files from trusted operators.
+
+For an authenticated event sender, use the same API. Reserve an import with `POST /artifacts` and the exact MIME, length and SHA-256. Upload via `PUT /artifacts/{id}/content` or the resumable chunks endpoint. Call `POST /imports` with register `sourceId`, `artifactId`, `mappingVersion` and the format above. Read `resourceIds[0]` from the job. Use `GET /imports/{id}` and its `/issues` endpoint for review. A separate publisher sends the preview checksum to `POST /imports/{id}/commit` with quoted `If-Match`. Each write requires a stable UUID idempotency key. See [the executable journey](../tests/journey.py).
+
+### Configured snapshots
+
+The worker trusts a configured snapshot as the upstream authority. It publishes validated snapshots directly. Use reviewed uploads for inputs needing approval. Retain the original bytes with the uploaded artifact or successful automated batch.
+
+- Set `KW_SOURCE_FILE` to a supported file. Run `kw sync` for an immediate pull or `kw worker` for periodic reads.
+- Set `KW_SOURCE_URL` to a configured HTTPS GET endpoint to override the file. The service can pass a bearer credential via `KW_SOURCE_TOKEN`. Test mode also accepts a local HTTP feed on 127.0.0.1. Run `python scripts/mock-source.py examples/works.csv` and select `http://127.0.0.1:8090/snapshot.csv` in a native test process.
+- For PostgreSQL, supply a PostgreSQL URI in `KW_SOURCE_URL` via private runtime configuration. The source account needs SELECT on a dedicated view `public.kumari_register` with a `code` column and the remaining register fields above. Map the source schema in that view. The adapter uses a fixed ordered query, a read-only session, a ten-second timeout and verified TLS (`sslmode=verify-full` outside local tests). It reads at most 1,001 rows to detect oversize exports. A database export in any supported file format also works.
 
 ## Refresh and reconciliation
 
-A repeated snapshot is a no-op. A new revision is mandatory for changed fields, including a fresh timestamp. Preserve agreement, rate, unit, basis, block, scheme, trigger and cap text exactly on refresh. For example, changing 1000 to 1000.0 may require independent review. A failed worker pull marks the feed conflicted and suppresses eligibility. Restore the last valid feed, then publish corrections with higher revisions. A valid partial feed cannot prove completeness. Keep one authoritative import path per environment to prevent stale file replay after a manual commit.
+A repeated snapshot is a no-op. A new revision is mandatory for changed fields, including a fresh timestamp. Preserve agreement, rate, unit, basis, block, scheme, trigger and cap text exactly on refresh. For example, changing 1000 to 1000.0 may require independent review. A replay of a previously accepted automated snapshot skips its older, already processed records after a reviewed correction. A newly encountered revision regression fails validation. A valid partial feed cannot prove completeness. Keep one authoritative import path per environment to prevent stale file replay after a manual commit.
 
 For a real connector, agree on endpoint access, ownership, cut-off, stable keys, pagination, cancellations, revised sanctions, matching between external and local bill lines, and a daily total reconciliation. Preserve original source versions separately from reviewed projections. Never invent a missing bill or turn an absent field into zero.
 

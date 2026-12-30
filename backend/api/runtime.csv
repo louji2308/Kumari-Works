@@ -65,7 +65,8 @@ POST,/interventions/preview,Compare current and hypothetical blocker resolution,
 GET,/interventions/{impactId},Retrieve projected impact and remaining blockers,all,plan,200,False,getInterventionsImpactid
 GET,/sources,View source health,all,source_read,200,False,getSources
 POST,/sources/{sourceId}/sync,Pull configured source only,all,ingest,202,False,postSourcesSourceidSync
-POST,/imports,Stage the kw.csv.v1 profile,all,ingest,202,False,postImports
+POST,/imports,"Stage CSV, JSON, XML or XLSX snapshots",all,ingest,202,False,postImports
+GET,/imports,List reviewed register batches,all,source_read,200,False,getImports
 GET,/imports/{importId},Preview data quality before publication,all,source_read,200,False,getImportsImportid
 GET,/imports/{importId}/issues,List stored issues for a staged batch,all,source_read,200,False,getImportsImportidIssues
 POST,/imports/{importId}/commit,Publish validated batch once,all,publish,202,True,postImportsImportidCommit

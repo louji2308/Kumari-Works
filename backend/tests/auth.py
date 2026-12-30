@@ -69,6 +69,14 @@ status,me=call('GET','me',token=token)
 assert status==200 and me['displayName']=='Local col',(status,me)
 print('PASS sign-in issues a 30-day session')
 
+# Rotate only the seeded identity, while a real login for the same role is active.
+rotated = subprocess.check_output([exe, 'rotate', 'col'], env=env, text=True).strip()
+assert call('GET', 'me', token=rotated)[0] == 200
+assert call('GET', 'me', token=token)[0] == 200
+with open(env['KW_KEYS']) as keys:
+    assert call('GET', 'me', token=json.load(keys)['col'])[0] == 401
+print('PASS credential rotation preserves interactive sessions')
+
 # The same code cannot be used twice.
 status,body=login('col.test',PW_COL,totp(col_secret,current))
 assert status==401 and body['code']=='SIGN_IN',(status,body)

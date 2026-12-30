@@ -35,7 +35,18 @@ assert call('me')['mode']=='test'
 call('catalog')
 call('payments','ae',expect=403)
 works=call('works')['items'];assert len(works)==8
-assert call('dashboard')['unbilledPaise']==37500000
+summary = call('dashboard')
+assert summary['unbilledPaise']==37500000
+assert len(summary['progress']) == summary['works']
+assert sum(row['physical'] for row in summary['progress']) == 2
+assert sum(row['measured'] for row in summary['progress']) == 6
+assert sum(row['verified'] for row in summary['progress']) == 4
+assert {row['code'] for row in call('dashboard', 'ae-pipe')['progress']} == {'KW-001', 'KW-007'}
+def progress():
+    return next(row for row in call('dashboard')['progress'] if row['code']=='KW-001')
+assert not progress()['submitted']
+call('imports')
+print('PASS scoped progress counts and import queue')
 w=works[0]['id'];prefix='works/'+w+'/'
 for child in ['','agreements','eligibility','measurements','tasks','history','claims','evidence']:call(prefix+child if child else prefix[:-1])
 source=call('sources','data')[0]['sourceId']
@@ -115,14 +126,23 @@ def money(kind,amount,orig=None):
     s=call(cp+'settlement','acc')
     post('payments/'+s['id']+'/matches','acc',dict(eventId=event,amountPaise=amount,reason='test',evidenceId=eid),s['version'])
     return event
+assert progress()['approved'] and progress()['submitted']
 money('credit',20000000)
+assert not progress()['paid']
 credit=money('credit',5000000)
 assert call(cp+'receipt','acc')['balancePaise']==0
+assert progress()['paid']
 money('reversal',5000000,credit)
+assert progress()['approved'] and not progress()['paid']
 assert call(cp+'settlement','acc')['outstandingPaise']==5000000
 assert call('dashboard')['unbilledPaise']==12500000
 call(cp+'transactions');call('payments/unmatched','acc');call('payments')
 print('PASS credits, reversal and preserved coverage')
+if os.environ.get('KW_BROWSER'):
+    from district import district
+    district(tokens, c)
+    assert call(cp+'settlement','acc')['outstandingPaise']==5000000
+    assert call('dashboard')['unbilledPaise']==12500000
 checks=call('tasks?stage=check')['items']
 plan=post('visits/preview','aee',dict(taskIds=[t['id'] for t in checks],assignmentIds=[ass('aee')],availability=dict(start=now(1),end=now(2)),unavailableWorkIds=[],depotRef='office',hypotheticalReportIds=[]))
 assert len(plan['visits'])==2

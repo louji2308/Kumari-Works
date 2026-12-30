@@ -47,7 +47,7 @@
       }
     },
     {
-      "label": "Kumari: Dashboard only",
+      "label": "Kumari: Serve web UI",
       "type": "process",
       "command": "python3",
       "windows": {

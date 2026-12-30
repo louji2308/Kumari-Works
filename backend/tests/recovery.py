@@ -82,3 +82,49 @@ with http.server.HTTPServer(('127.0.0.1',0),Source) as httpd:
     print('PASS rejected data conflicts at once and a valid snapshot clears the conflict')
     httpd.shutdown()
 print("PASS failed source, restart, HTTP snapshot replay and no loss")
+
+# Reviewed imports, followed by a scheduled replay of the previously accepted fixture.
+def stage(record):
+    import hashlib
+    data = json.dumps(record).encode()
+    artifact = post('artifacts', dict(kind='import', fileName='works.json', mime='application/json',
+                                      bytes=len(data), sha256=hashlib.sha256(data).hexdigest()))
+    request = urllib.request.Request(base+'artifacts/'+artifact['id']+'/content', method='PUT', data=data,
+        headers={'Authorization':'Bearer '+tokens['data'], 'Content-Type':'application/octet-stream',
+                 'Idempotency-Key':str(uuid.uuid4())})
+    with urllib.request.urlopen(request) as response:
+        assert response.status == 202
+    job = post('imports', dict(sourceId=feed('register')['sourceId'], artifactId=artifact['id'],
+                               mappingVersion='kw.csv.v1', format='normalized_json'))
+    return get('imports/'+job['resourceIds'][0])
+
+def publish(preview, digest, expected):
+    request = urllib.request.Request(base+'imports/'+preview['id']+'/commit',
+        data=json.dumps(dict(checksum=digest)).encode(),
+        headers={'Authorization':'Bearer '+tokens['pd'], 'Content-Type':'application/json',
+                 'If-Match':'"'+str(preview['version'])+'"', 'Idempotency-Key':str(uuid.uuid4())})
+    try:
+        with urllib.request.urlopen(request) as response:
+            assert response.status == expected
+    except urllib.error.HTTPError as error:
+        assert error.code == expected, error.code
+
+record = dict(zip(lines[0].split(','), lines[2].split(',')))
+record.update(revision=2, name='Reviewed library')
+missing = stage(dict(record, capQty=None))
+assert missing['state'] == 'incomplete' and missing['invalidRows'] == 1
+assert get('imports/'+missing['id']+'/issues')['items'][0]['column'] == 'capQty'
+publish(missing, missing['checksum'], 409)
+invalid = stage([record, record])
+assert invalid['state'] == 'rejected' and invalid['invalidRows'] == 1
+publish(invalid, invalid['checksum'], 409)
+preview = stage(record)
+assert preview['state'] == 'preview' and preview['previewRows'][0]['code'] == 'KW-002'
+assert any(row['id'] == preview['id'] for row in get('imports')['items'])
+publish(preview, '0'*64, 409)
+publish(preview, preview['checksum'], 202)
+assert stage(record)['state'] == 'committed'
+sync('', True)
+assert feed('register')['state'] not in ('conflict', 'degraded')
+assert get('works?q=KW-002')['items'][0]['name'] == 'Reviewed library'
+print('PASS reviewed JSON import, missing data, duplicate detection, checksum, replay and worker refresh')

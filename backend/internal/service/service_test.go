@@ -38,11 +38,11 @@ func TestRejectSnapshot(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if len(parseCSV(raw)) != 8 {
+	if len(parseRegister(raw)) != 8 {
 		t.Fatal("fixture")
 	}
 	for _, s := range []string{strings.Replace(string(raw), "KW-002", "KW-001", 1), strings.Replace(string(raw), ",800,500,", ",400,500,", 1), strings.Replace(string(raw), ",10000,", ",10001,", 1), "wrong,columns\n1,2"} {
-		expectsIssue(t, func() { parseCSV([]byte(s)) })
+		expectsIssue(t, func() { parseRegister([]byte(s)) })
 	}
 }
 func TestRevision(t *testing.T) {

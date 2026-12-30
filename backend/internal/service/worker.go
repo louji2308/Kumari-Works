@@ -34,7 +34,7 @@ func (q *req) alertCommand() any {
 	return q.one(alertSQL+"where id=$1", q.id)
 }
 func (q *req) tick() {
-	for _, x := range q.all("select jsonb_build_object('id',s.work_id) from source_snapshots s join decisions d on s.work_id=d.work_id and d.current where s.updated_at<$1::timestamptz-interval '48 hours' and d.result->>'state'<>'uncertain'", q.now) {
+	for _, x := range q.all("select jsonb_build_object('id',s.work_id) from source_snapshots s join decisions d on s.work_id=d.work_id and d.current where s.updated_at<$1::timestamptz-make_interval(hours => $2) and d.result->>'state'<>'uncertain'", q.now, q.freshness) {
 		q.evaluate(get(x, "id"))
 	}
 	for _, t := range q.all(taskSQL+"where exited_at is null and due_at is not null and owner is not null", q.now) {
@@ -152,7 +152,7 @@ func (a *App) Init(ctx context.Context) (map[string]string, error) {
 			check(e)
 			token := hex.EncodeToString(raw)
 			tokens[k] = token
-			q.exec("insert into identities values($1,$2,$3,now()+interval '7 days')", hash([]byte(token)), as, append(grants, "read", "self", "download", "evaluate"))
+			q.exec("insert into identities values($1,$2,$3,now()+interval '7 days',true)", hash([]byte(token)), as, append(grants, "read", "self", "download", "evaluate"))
 		}
 		// A test identity limited to one scheme (PIPE). It exercises work-level scope in tests/scope.py.
 		scoped := q.str("insert into officers(subject,display_name) values('ae-pipe','Local ae-pipe') returning id::text")
@@ -162,7 +162,7 @@ func (a *App) Init(ctx context.Context) (map[string]string, error) {
 		check(e)
 		token := hex.EncodeToString(raw)
 		tokens["ae-pipe"] = token
-		q.exec("insert into identities values($1,$2,$3,now()+interval '7 days')", hash([]byte(token)), as, []string{"measure", "evidence", "upload", "act", "receive", "read", "self", "download", "evaluate"})
+		q.exec("insert into identities values($1,$2,$3,now()+interval '7 days',true)", hash([]byte(token)), as, []string{"measure", "evidence", "upload", "act", "receive", "read", "self", "download", "evaluate"})
 	})
 	return tokens, err
 }
@@ -190,8 +190,12 @@ func (a *App) Rotate(ctx context.Context, role string) (string, error) {
 	token := hex.EncodeToString(raw)
 	err := a.atomic(ctx, func(q *req) {
 		q.clock()
-		n := q.exec("update identities set token_hash=$1,expires_at=now()+interval '7 days' where assignment_id in (select a.id from assignments a join officers o on a.officer_id=o.id where o.subject=$2)", hash([]byte(token)), role)
-		require(n == 1, "Unknown identity")
+		grants, ok := grantsFor(role)
+		require(ok, "Unknown identity")
+		assignment := q.str(`select a.id::text from assignments a join officers o on a.officer_id=o.id
+   where o.subject=$1 and a.order_ref='LOCAL-ONLY' and o.active and a.revoked_at is null and a.valid_during @> now()`, role)
+		q.exec("delete from identities where assignment_id=$1 and seeded is distinct from false", assignment)
+		q.exec("insert into identities values($1,$2,$3,now()+interval '7 days',true)", hash([]byte(token)), assignment, append(grants, "read", "self", "download", "evaluate"))
 	})
 	return token, err
 }

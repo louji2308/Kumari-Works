@@ -1,26 +1,18 @@
-# Kumari Works · instructions for Codex
+# Kumari Works · repository instructions
 
-This repository contains the KKH-35 dashboard and a separate Go/PostgreSQL backend. Work from this repository root. Start by reading README.md, docs/NEXT.md and the relevant code. Inspect git status before making edits. Preserve unrelated changes.
+Start at the repository root. Read [README.md](README.md), [NEXT.md](docs/NEXT.md) and the code relevant to the task. Inspect Git status and preserve unrelated changes.
 
-## Current boundaries
+## Application boundaries
 
-- At handoff frontend/index.html is the original self-contained English/Tamil prototype. It has embedded fixtures, a role switcher, local transitions and browser storage under kumari.dashboard.v3. Its display IDs and workflows differ from the backend. Keep the working visual layout and both languages when integrating screens.
-- backend/ is the Go module. Run Go and backend-specific scripts from that directory. backend/api/openapi.yaml and backend/api/runtime.csv describe the local API. Check actual handlers for supported behavior. In particular the running importer accepts kw.csv.v1 CSV only. The proposed canonical event model, arbitrary JSON inputs and TNRD connectivity remain future work.
-- The local web launcher exposes backend/integration/client.mjs at /integration/client.mjs. Reuse this module. Its kumari factory takes the server origin without /api/v1 and a token provider. Provide the same client as a local web asset when packaging Android later.
-- Use synthetic data and test identities. Keep credentials, departmental files, session tokens and .env contents out of UI code, commits, logs, prompts and screenshots. Never read or print an existing secret just to check setup. Do not point tests at a shared database.
+- The bilingual web app in `frontend/` uses the Go API for all domain reads and commands. Keep English and Tamil, responsive layouts and visible loading, empty, stale, unauthorized and disconnected states. Do not introduce browser fixtures or local workflow transitions.
+- Reuse `backend/integration/client.mjs`, served at `/integration/client.mjs` by the launcher. Its factory takes the API origin without `/api/v1` and a token provider. Keep authentication in memory in the browser.
+- Use synthetic data and test identities only. Keep credentials, tokens, departmental files and `.env` contents out of code, commits, logs and screenshots. Run tests against disposable databases. Preserve existing volumes.
+- Run Go and backend-specific commands from `backend/`. Check `api/openapi.yaml`, `api/runtime.csv` and the handlers for runtime behavior. The register adapters share the versioned mapping described in [import.md](backend/docs/import.md).
 
-## Change discipline
+## Changes and verification
 
-- Implement the requested milestone in small, reviewable edits. Prefer the existing HTML, JavaScript and Go. Avoid reformatting the large HTML file, embedded font or unrelated generated files.
-- Treat the server as authoritative in connected mode. Use API UUIDs. Keep identifiers separate from display codes. Keep currency in integer paise and quantities exact. Preserve unknown values. Show incomplete or stale records clearly.
-- Do not silently show fixtures on API failure. Keep synthetic and connected modes distinguishable. Do not enable local-only workflow buttons for server records. In connected mode enforce authorization in the backend.
-- For writes retain the same idempotency key and exact payload for a retry. Use quoted If-Match where required. On a conflict reload and show what changed. Payment reversals must never restore billable quantity.
-- The API generator is backend/scripts/contract.py with backend/api/target.yaml as a base. Regenerate the running contract, CSV and embedded routes together for contract changes. Add new numbered migrations instead of editing applied ones. Keep test examples and offline reference in sync when the contract changes.
-- Avoid removing database volumes, overwriting user work, committing, publishing, or pushing without a request. Keep new credentials and confidential materials out of the repository.
-
-## Validation
-
-- From root run python tools/check.py. On macOS or Linux use python3 if appropriate. This is a structure check.
-- For web work, start python tools/dev.py web or reuse the running frontend at http://localhost:5173. Check desktop and mobile widths, both languages, errors, reloads and keyboard interaction. For API integration, also check that a disconnected server yields a visible failure.
-- For backend work use go vet ./... and go test -race ./... inside backend with a compatible toolchain. Run python scripts/test-local.py there when PostgreSQL tools are available. It starts a temporary cluster. See backend/README.md for dependencies.
-- Finish with a list of changes, tests actually run, results and remaining limitations. If a dependency is unavailable, state what was unverified.
+- Keep API UUIDs separate from display codes. Preserve exact quantities, integer paise and unknown values. Escape server text. Authorization belongs in the backend.
+- On an uncertain write, retry with the same idempotency key and exact payload. Send quoted `If-Match` where required. Reload and show stale-version conflicts. Payment reversals must never restore billable quantity.
+- Regenerate OpenAPI, the runtime CSV and the embedded routes together using `backend/scripts/contract.py` and its base `backend/api/target.yaml`. Add numbered migrations for schema changes and preserve applied files.
+- Run `python tools/check.py` from the root. For backend edits run `go vet ./...`, `go test -race ./...` and the disposable local test harness when dependencies are available. For web edits exercise both languages, desktop and mobile layouts, failures, reloads and keyboard access. The [README](README.md) lists the browser journey command.
+- Report tests actually run and any unverified behavior. Commit, merge, push or deploy only within the user's requested scope.

@@ -4253,7 +4253,7 @@ paths:
   /imports:
     post:
       operationId: postImports
-      summary: Stage the kw.csv.v1 profile
+      summary: Stage CSV, JSON, XML or XLSX snapshots
       tags:
       - imports
       parameters:
@@ -4302,6 +4302,21 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/postImportsBody'
+    get:
+      operationId: getImports
+      parameters: []
+      summary: List reviewed register batches
+      x-permission: source_read
+      x-mode: all
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportPage'
+        default:
+          $ref: '#/components/responses/Error'
   /imports/{importId}:
     get:
       operationId: getImportsImportid
@@ -6031,6 +6046,23 @@ components:
             $ref: '#/components/schemas/Label'
           minItems: 0
           maxItems: 500
+        assignments:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - id
+            - role
+            - displayName
+            properties:
+              id:
+                type: string
+                format: uuid
+              role:
+                type: string
+              displayName:
+                type: string
       required:
       - blocks
       - schemes
@@ -6386,6 +6418,8 @@ components:
             format: uuid
           minItems: 0
           maxItems: 500
+        currentVerification:
+          type: boolean
       required:
       - id
       - version
@@ -6690,6 +6724,11 @@ components:
             maxLength: 500
           minItems: 0
           maxItems: 500
+        evidenceIds:
+          type: array
+          items:
+            type: string
+            format: uuid
       required:
       - id
       - version
@@ -6792,6 +6831,10 @@ components:
           minItems: 0
           maxItems: 500
         note:
+          type: string
+        localTask:
+          type: boolean
+        ownerRole:
           type: string
       required:
       - id
@@ -7027,6 +7070,13 @@ components:
             $ref: '#/components/schemas/Feed'
           minItems: 0
           maxItems: 500
+        progress:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkProgress'
+          description: One row per visible work. Physical completion, positive measurement,
+            current independent check, QC accepted or exempt, submitted or approved
+            claim, approval, and full undisputed settlement of all approved claims.
         provisionalWorks:
           type: integer
         provisionalUnbilledPaise:
@@ -7144,6 +7194,8 @@ components:
           - image/jpeg
           - image/png
           - text/csv
+          - application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+          - application/xml
         bytes:
           type: integer
           minimum: 1
@@ -7477,6 +7529,7 @@ components:
           - preview
           - rejected
           - committed
+          - incomplete
         artifactId:
           type: string
           format: uuid
@@ -7491,6 +7544,16 @@ components:
         checksum:
           type: string
           pattern: ^[a-f0-9]{64}$
+        fileName:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        previewRows:
+          type: array
+          maxItems: 10
+          items:
+            type: object
       required:
       - id
       - version
@@ -7562,6 +7625,14 @@ components:
           - unmatched
           - matched
           - disputed
+        remainingPaise:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        allocatedPaise:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
       required:
       - id
       - kind
@@ -8686,7 +8757,9 @@ components:
           type: string
           enum:
           - csv
+          - xlsx
           - normalized_json
+          - xml
       required:
       - sourceId
       - artifactId
@@ -9039,6 +9112,104 @@ components:
       - reference
       - amountPaise
       additionalProperties: false
+    ImportPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Import'
+          minItems: 0
+          maxItems: 500
+        nextCursor:
+          type: string
+          minLength: 1
+          maxLength: 500
+        asOf:
+          type: string
+          format: date-time
+        total:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+      required:
+      - items
+      - asOf
+      - total
+    WorkProgress:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+          minLength: 1
+          maxLength: 500
+        name:
+          type: string
+          minLength: 1
+          maxLength: 500
+        blockId:
+          type: string
+          format: uuid
+        scheme:
+          type: string
+          minLength: 1
+          maxLength: 500
+        physicalBps:
+          type: integer
+          minimum: 0
+          maximum: 10000
+        freshness:
+          $ref: '#/components/schemas/Feed'
+        eligibility:
+          type: string
+          enum:
+          - eligible_unbilled
+          - not_due
+          - covered
+          - reserved
+          - measurement_pending
+          - verification_pending
+          - evidence_missing
+          - revision_required
+          - uncertain
+          - disputed
+          - unsupported
+          - eligible_provisional
+        physical:
+          type: boolean
+        measured:
+          type: boolean
+        verified:
+          type: boolean
+        quality:
+          type: boolean
+        submitted:
+          type: boolean
+        approved:
+          type: boolean
+        paid:
+          type: boolean
+      required:
+      - id
+      - code
+      - name
+      - blockId
+      - scheme
+      - physicalBps
+      - freshness
+      - eligibility
+      - physical
+      - measured
+      - verified
+      - quality
+      - submitted
+      - approved
+      - paid
     Batch:
       type: object
       properties:

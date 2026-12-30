@@ -5,7 +5,13 @@ import csv,json,yaml
 doc=yaml.safe_load(Path('api/openapi.yaml').read_text(encoding='utf-8'))
 samples=json.loads(Path('examples/http.json').read_text(encoding='utf-8'))
 routes=list(csv.DictReader(open('api/runtime.csv',encoding='utf-8')))
-assert len(routes)==len(samples)
+# Authentication is tested independently. Its example contains placeholders only.
+samples['postAuthLogin'] = {
+    'identity': 'enrolled officer', 'url': '/api/v1/auth/login',
+    'request': {'username': '<username>', 'password': '<password>', 'code': '<six-digit code>'},
+    'version': None, 'response': {'token': '<session>', 'expiresAt': '<expiry timestamp>'},
+}
+assert {route['operation_id'] for route in routes} == samples.keys()
 page=['''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Kumari Works · API desk</title>
 <style>
@@ -27,7 +33,7 @@ code{overflow-wrap:anywhere}section div{min-width:0}section p{font-size:14px;max
 @media(max-width:550px){nav{position:static}summary code{font-size:13px}select{flex:1;font-size:13px}}
 </style>
 <header><div><b>KKH-35 &nbsp; / &nbsp; BACKEND &nbsp; 0.2</b><h1>Kumari Works API desk</h1>
-<p>Explore 94 tested requests and responses. Every example uses synthetic data. The page works offline and sends no requests.</p>
+<p>Examples use synthetic data or placeholders. The page works offline and sends no requests.</p>
 <p>Use your own IDs and session token. Reuse the same UUID and body for a retry. All dates and versions below belong to one test run.</p></div></header>
 <nav><div><input id="q" type="search" placeholder="Find a route, role, permission or action" aria-label="Search">
 <select id="method" aria-label="HTTP method"><option value="">All methods</option><option>GET</option><option>POST</option><option>PUT</option></select>
@@ -43,9 +49,13 @@ for row in routes:
     x=doc['paths'][row['path']][m.lower()]
     profile={'all':'Pilot + test','operational':'Test workflow','test':'Test controls'}[row['mode']]
     query=', '.join(p['name'] for p in x['parameters'] if p['in']=='query')
-    hdr=[m+' '+s['url'],'Authorization: Bearer <session>']
+    hdr=[m+' '+s['url']]
+    if row['permission'] != 'public':
+        hdr.append('Authorization: Bearer <session>')
+    if any(p['name']=='Idempotency-Key' for p in x['parameters']):
+        hdr.append('Idempotency-Key: <stable UUID>')
     if m!='GET':
-        hdr+=['Idempotency-Key: <stable UUID>','Content-Type: '+('application/json' if m=='POST' else 'application/octet-stream')]
+        hdr.append('Content-Type: '+('application/json' if m=='POST' else 'application/octet-stream'))
     if row['if_match']=='True':
         assert s['version']
         hdr.append('If-Match: "'+str(s['version'])+'"')
