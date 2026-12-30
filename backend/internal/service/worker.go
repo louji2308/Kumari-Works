@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"github.com/jackc/pgx/v5"
 	"log"
@@ -34,6 +35,10 @@ func (q *req) alertCommand() any {
 	return q.one(alertSQL+"where id=$1", q.id)
 }
 func (q *req) tick() {
+	q.exec("delete from authentication_rate where window_start<clock_timestamp()-interval '1 day'")
+	q.exec(`update enrollment_invitations set used_at=clock_timestamp(),secret_sealed=null
+		where used_at is null and expires_at<=clock_timestamp()`)
+
 	for _, x := range q.all("select jsonb_build_object('id',s.work_id) from source_snapshots s join decisions d on s.work_id=d.work_id and d.current where s.updated_at<$1::timestamptz-make_interval(hours => $2) and d.result->>'state'<>'uncertain'", q.now, q.freshness) {
 		q.evaluate(get(x, "id"))
 	}
@@ -137,7 +142,7 @@ func (a *App) Init(ctx context.Context) (map[string]string, error) {
 		q.exec("insert into runtime(mode) values($1) on conflict do nothing", a.Mode)
 		q.clock()
 		q.exec("insert into sources(code,kind,config_ref,status) values('register','snapshot','env','missing') on conflict do nothing")
-		if q.str("select count(*)::text from officers") != "0" {
+		if a.Mode != "test" || q.str("select count(*)::text from officers") != "0" {
 			return
 		}
 		for k, grants := range seedGrants {
@@ -145,29 +150,29 @@ func (a *App) Init(ctx context.Context) (map[string]string, error) {
 			if k == "alternate" {
 				role = "prep"
 			}
-			user := q.str("insert into officers(subject,display_name) values($1,$2) returning id::text", k, "Local "+k)
+			user := q.str("insert into officers(subject,display_name,synthetic) values($1,$2,true) returning id::text", k, "Local "+k)
 			as := q.str("insert into assignments(officer_id,role_code,valid_during,order_ref,scope,acting) values($1,$2,tstzrange(now(),null),'LOCAL-ONLY','{\"district\":true}',$3) returning id::text", user, role, k == "alternate")
 			raw := make([]byte, 32)
 			_, e := rand.Read(raw)
 			check(e)
 			token := hex.EncodeToString(raw)
 			tokens[k] = token
-			q.exec("insert into identities values($1,$2,$3,now()+interval '7 days',true)", hash([]byte(token)), as, append(grants, "read", "self", "download", "evaluate"))
+			q.exec("insert into identities(token_hash,assignment_id,permissions,expires_at,seeded) values($1,$2,$3,now()+interval '7 days',true)", hash([]byte(token)), as, append(grants, "read", "self", "download", "evaluate"))
 		}
 		// A test identity limited to one scheme (PIPE). It exercises work-level scope in tests/scope.py.
-		scoped := q.str("insert into officers(subject,display_name) values('ae-pipe','Local ae-pipe') returning id::text")
+		scoped := q.str("insert into officers(subject,display_name,synthetic) values('ae-pipe','Local ae-pipe',true) returning id::text")
 		as := q.str(`insert into assignments(officer_id,role_code,valid_during,order_ref,scope,acting) values($1,'ae',tstzrange(now(),null),'LOCAL-ONLY','{"schemes":["PIPE"]}',false) returning id::text`, scoped)
 		raw := make([]byte, 32)
 		_, e := rand.Read(raw)
 		check(e)
 		token := hex.EncodeToString(raw)
 		tokens["ae-pipe"] = token
-		q.exec("insert into identities values($1,$2,$3,now()+interval '7 days',true)", hash([]byte(token)), as, []string{"measure", "evidence", "upload", "act", "receive", "read", "self", "download", "evaluate"})
+		q.exec("insert into identities(token_hash,assignment_id,permissions,expires_at,seeded) values($1,$2,$3,now()+interval '7 days',true)", hash([]byte(token)), as, []string{"measure", "evidence", "upload", "act", "receive", "read", "self", "download", "evaluate"})
 	})
 	return tokens, err
 }
 
-// seedGrants lists the pilot officers created by Init and the permissions their identities receive.
+// seedGrants defines the development principals and the baseline grants of each role.
 var seedGrants = map[string][]string{
 	"pd":     {"source_read", "receive", "act", "assign", "refer", "audit", "plan", "finance", "export", "notify", "publish", "admin_read", "policy_review", "delegate"},
 	"data":   {"source_read", "receive", "ingest", "upload", "admin_read", "test", "policy", "evaluate"},
@@ -183,6 +188,9 @@ var seedGrants = map[string][]string{
 }
 
 func (a *App) Rotate(ctx context.Context, role string) (string, error) {
+	if a.Mode != "test" {
+		return "", errors.New("token rotation is available only in test mode")
+	}
 	raw := make([]byte, 32)
 	if _, e := rand.Read(raw); e != nil {
 		return "", e
@@ -195,7 +203,7 @@ func (a *App) Rotate(ctx context.Context, role string) (string, error) {
 		assignment := q.str(`select a.id::text from assignments a join officers o on a.officer_id=o.id
    where o.subject=$1 and a.order_ref='LOCAL-ONLY' and o.active and a.revoked_at is null and a.valid_during @> now()`, role)
 		q.exec("delete from identities where assignment_id=$1 and seeded is distinct from false", assignment)
-		q.exec("insert into identities values($1,$2,$3,now()+interval '7 days',true)", hash([]byte(token)), assignment, append(grants, "read", "self", "download", "evaluate"))
+		q.exec("insert into identities(token_hash,assignment_id,permissions,expires_at,seeded) values($1,$2,$3,now()+interval '7 days',true)", hash([]byte(token)), assignment, append(grants, "read", "self", "download", "evaluate"))
 	})
 	return token, err
 }

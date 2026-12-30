@@ -4,13 +4,13 @@ function block(ctx, id) {
 
 function stages(t) {
   return [
-    ['physical',t('Built','கட்டுமானம்')],
-    ['measured',t('Measured','அளவீடு')],
-    ['verified',t('Verified','சரிபார்ப்பு')],
-    ['quality',t('QC cleared','தரச் சோதனை')],
-    ['submitted',t('Filed','சமர்ப்பிப்பு')],
-    ['approved',t('Approved','ஒப்புதல்')],
-    ['paid',t('Paid','செலுத்தியது')]
+    ['physical',t('Built','கட்டுமானம்'),t('Built','கட்டு')],
+    ['measured',t('Measured','அளவீடு'),t('Meas.','அளவு')],
+    ['verified',t('Verified','சரிபார்ப்பு'),t('Ver.','சரி')],
+    ['quality',t('QC cleared','தரச் சோதனை'),t('QC','தரம்')],
+    ['submitted',t('Filed','சமர்ப்பிப்பு'),t('Filed','பதிவு')],
+    ['approved',t('Approved','ஒப்புதல்'),t('Appr.','ஒப்.')],
+    ['paid',t('Paid','செலுத்தியது'),t('Paid','பணம்')]
   ]
 }
 
@@ -37,15 +37,16 @@ function heatmap(ctx,rows) {
         const shade = count === items.length ? 5 : Math.ceil(4*count/items.length)
         const description = esc(`${title} · ${name} · ${count}/${items.length}`)
         return `<td><button type="button" class="heat h${shade}" aria-label="${description}" aria-pressed="false"
-          data-stage="${stage}" data-row="${esc(title)}" title="${description}">${count}</button></td>`
+          data-stage="${stage}" data-row="${esc(title)}" title="${description}"></button></td>`
       })
-      return `<tr><th scope="row">${esc(title)} <small>${items.length}</small></th>${cells.join('')}</tr>`
+      return `<tr><th scope="row">${esc(title)}</th>${cells.join('')}</tr>`
     }
     const total = t('All works','அனைத்தும்')
     const entries = [...groups.entries()].sort(([a],[b]) => a.localeCompare(b))
     const wrap = document.querySelector('#matrix')
     wrap.innerHTML = `<table><thead><tr><th scope="col">${modes[mode]}</th>
-      ${columns.map(([,name]) => `<th scope="col">${name}</th>`).join('')}</tr></thead>
+      ${columns.map(([,name,short]) => `<th scope="col" aria-label="${name}" title="${name}">
+        <span class="stage-full">${name}</span><span class="stage-short" aria-hidden="true">${short}</span></th>`).join('')}</tr></thead>
       <tbody>${entries.map(([key,items]) => cells(key,items)).join('')}</tbody>
       <tfoot>${cells(total,rows)}</tfoot></table>`
     const detail = document.querySelector('#drill')
@@ -83,7 +84,7 @@ function heatmap(ctx,rows) {
     <h2>${t('Stage completion','நிலை வாரியான முன்னேற்றம்')}</h2>
     <p class="muted small">${t('Select a cell to see completed and pending works.','முடிந்த மற்றும் நிலுவைப் பணிகளைக் காண ஒரு கட்டத்தைத் தேர்வு செய்யவும்.')}</p></div>
     <div class="segmented">${controls}</div></div>
-    <div class="table-wrap" id="matrix" tabindex="0"></div>
+    <div id="matrix"></div>
     <div id="drill" class="stack" aria-live="polite" hidden></div>
     <div class="between small muted"><details><summary>${t('How stages are counted','நிலைகளின் கணக்கீடு')}</summary>
     <p>${t('Each column counts distinct works independently. Built means 100% physical progress. Measured needs a positive quantity. Verified requires a current check. QC includes exemptions. Filed and approved count works with at least one qualifying claim. Paid requires full, undisputed net credit for every approved claim. Counts include last reported values when records are stale or incomplete.','ஒவ்வொரு கட்டத்திலும் பணிகள் தனித்தனியே கணக்கிடப்படும். கட்டுமானம் 100%, அளவீடு பூச்சியத்திற்கு மேல், நடப்புச் சரிபார்ப்பு, தர அங்கீகாரம் அல்லது விலக்கு, குறைந்தது ஒரு சமர்ப்பிப்பு அல்லது ஒப்புதல், ஒப்புதல் பெற்ற அனைத்திற்கும் முழுப் பணம். பழைய தரவும் அடங்கும்.')}</p></details>

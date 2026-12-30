@@ -68,6 +68,9 @@ func (q *req) registry() any {
 		return q.one(conflictSQL+"where id=$1", id)
 	case "/assignments":
 		require(b["acting"] == true, "Only additional charge orders can be recorded")
+		input(get(b, "orderRef") != "IDENTITY" && get(b, "orderRef") != "LOCAL-ONLY", "Order reference is reserved")
+		require(q.str("select exists(select from officers where id=$1 and synthetic)::text", b["officerId"]) == "true",
+			"Use identity administration for managed officers")
 		if b["endsAt"] == nil {
 			fail(422, "ORDER", "Specify end of acting duty")
 		}

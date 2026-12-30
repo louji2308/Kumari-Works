@@ -13,7 +13,7 @@ python tools/dev.py start
 
 - Open [the app](http://localhost:5173). Use this exact web origin for the development CORS settings.
 - For a first look, run the command below in a private terminal. Copy the output into **Use a test token**. Rotation replaces the previous test token for `pd`. Keep the token out of chat, source files, logs and screenshots.
-- For username, password and authenticator-code sign-in, use `kw enroll <subject> <username>` through the same local Compose service. Supply the password through stdin and add the resulting private setup URI to your authenticator.
+- For development-only credential fixtures, use `kw enroll <subject> <username>` through the same local Compose service. Supply the password through stdin and add the resulting private setup key as a time-based entry in your authenticator.
 
 ```sh
 docker compose --env-file backend/.env -p kumari-works-dev -f backend/compose.yaml exec -T api kw rotate pd
@@ -31,13 +31,18 @@ Use `python3` on systems where that is the Python command. In VS Code, **Kumari:
 
 Ctrl+C stops the web launcher. Use the separate stop command for Compose. The root launcher uses the Compose project `kumari-works-dev`. Use it consistently if you also have the standalone `kumari-local` stack.
 
+## Pilot authentication
+
+The [pilot authentication guide](docs/AUTHENTICATION.md) covers the HTTPS setup, administrator bootstrap, officer invitations, recovery and physical phone testing with Google Authenticator. Use the local Compose commands above for the synthetic development stack.
+
 ## Verify a change
 
-Run `python tools/check.py` from the root. For backend work run `go vet ./...` and `go test -race ./...` from `backend/`. The commands below use a temporary PostgreSQL cluster and require Go, PostgreSQL tools and Python. Node 20+ enables the JavaScript client checks. For the UI journey, install the Python Playwright package, set `KW_BROWSER` to the Chromium executable, and stop any web launcher on port 5173.
+Run `python tools/check.py` from the root. For backend work run `go vet ./...` and `go test -race ./...` from `backend/`. The commands below use a temporary PostgreSQL cluster and require Go, PostgreSQL tools and Python. Node 20+ enables the JavaScript client checks. For the UI journey, install the Python Playwright package, set `KW_BROWSER` to the Chromium executable, and stop any web launcher on port 5173. The HTTPS pilot browser journey also needs OpenSSL and free ports 18087 and 18443. Each command creates a separate database.
 
 ```sh
 python backend/scripts/test-local.py
 python backend/scripts/test-local.py --ui
+python backend/scripts/test-local.py --pilot
 ```
 
 Use [the backend setup guide](backend/README.md) for toolchain details and [the handover](docs/HANDOVER.md) for the test inventory. A fresh synthetic register has eight works. Eligibility and balances change as the sample ages or through test workflows.

@@ -16,6 +16,6 @@ with tempfile.TemporaryDirectory(prefix='kw-test-') as t:
     sp.run(['pg_ctl','-D',data,'-o',f"-p {port} -h 127.0.0.1 -c unix_socket_directories='' ",'-l',str(tmp/'server.log'),'start'],check=True)
     try:
         sp.run([sys.executable,'tests/run.py',*sys.argv[1:]],env=env,check=True)
-        if '--ui' not in sys.argv[1:]:
+        if not {'--ui','--pilot'}.intersection(sys.argv[1:]):
             sp.run(['psql','-U','kwtest','-h','127.0.0.1','-p',str(port),'-d','postgres','-v','ON_ERROR_STOP=1','-f','db/check.sql'],env=env,check=True)
     finally:sp.run(['pg_ctl','-D',data,'stop','-m','fast'],check=True)

@@ -9,6 +9,7 @@ import (
 	"kumari.local/backend/db"
 	"kumari.local/backend/internal/service"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -25,7 +26,7 @@ func must(e error) {
 }
 func main() {
 	if len(os.Args) < 2 {
-		log.Fatal("kw init | api | worker | sync | rotate <identity> | enroll <subject> <username>")
+		log.Fatal("kw init | api | worker | sync | bootstrap-admin <username> | rotate <identity> | enroll <subject> <username>")
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
@@ -54,7 +55,19 @@ func main() {
 		log.Fatal("wrong database for KW_MODE")
 	}
 	switch os.Args[1] {
+	case "bootstrap-admin":
+		if len(os.Args) != 3 {
+			log.Fatal("bootstrap-admin <username>")
+		}
+		invite, e := a.BootstrapAdmin(ctx, os.Args[2])
+		if e != nil {
+			log.Fatal("Bootstrap could not issue an invitation. Use the approved username and check whether bootstrap has already begun.")
+		}
+		must(json.NewEncoder(os.Stdout).Encode(invite))
 	case "enroll":
+		if a.Mode != "test" {
+			log.Fatal("CLI enrollment is available only in test mode")
+		}
 		// The password is read from stdin so it never appears in shell history or process arguments.
 		if len(os.Args) != 4 {
 			log.Fatal("enroll <subject> <username>; password on the first line of stdin")
@@ -63,10 +76,10 @@ func main() {
 		if e != nil && e != io.EOF {
 			log.Fatal("read password from stdin")
 		}
-		uri, e := a.Enroll(ctx, os.Args[2], os.Args[3], strings.TrimRight(line, "\r\n"))
+		setupKey, e := a.Enroll(ctx, os.Args[2], os.Args[3], strings.TrimRight(line, "\r\n"))
 		must(e)
-		fmt.Println(uri)
-		fmt.Fprintln(os.Stderr, "Add this setup URI to the authenticator app now. It is shown only once; the server keeps the secret sealed.")
+		must(json.NewEncoder(os.Stdout).Encode(service.M{"username": os.Args[3], "setupKey": setupKey}))
+		fmt.Fprintln(os.Stderr, "Enter this private setup key in a time-based authenticator entry.")
 	case "freshness":
 		// The watermark limit after which current eligibility is suppressed. Pending TNRD validation of the figure.
 		if len(os.Args) != 3 {
@@ -103,6 +116,12 @@ func main() {
 		addr := os.Getenv("KW_LISTEN")
 		if addr == "" {
 			addr = "127.0.0.1:8080"
+		}
+		if a.Mode == "pilot" {
+			host, _, err := net.SplitHostPort(addr)
+			if err != nil || !net.ParseIP(host).IsLoopback() {
+				log.Fatal("Pilot requires a loopback KW_LISTEN behind a trusted HTTPS proxy")
+			}
 		}
 		srv := &http.Server{Addr: addr, Handler: a.Handler(), ReadTimeout: 30 * time.Second, WriteTimeout: 35 * time.Second, IdleTimeout: 60 * time.Second, ReadHeaderTimeout: 5 * time.Second}
 		go func() {

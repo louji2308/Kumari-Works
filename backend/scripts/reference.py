@@ -11,7 +11,8 @@ samples['postAuthLogin'] = {
     'request': {'username': '<username>', 'password': '<password>', 'code': '<six-digit code>'},
     'version': None, 'response': {'token': '<session>', 'expiresAt': '<expiry timestamp>'},
 }
-assert {route['operation_id'] for route in routes} == samples.keys()
+identity_routes = {route['operation_id'] for route in routes if route['path'].startswith(('/identity/', '/auth/enrollment/'))}
+assert {route['operation_id'] for route in routes} == samples.keys() | identity_routes
 page=['''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Kumari Works · API desk</title>
 <style>
@@ -44,7 +45,8 @@ code{overflow-wrap:anywhere}section div{min-width:0}section p{font-size:14px;max
 def show(x):return h(json.dumps(x,indent=2,ensure_ascii=False))
 for row in routes:
     op=row['operation_id']
-    s=samples[op]
+    s=samples.get(op, {'identity': 'identity administrator' if row['permission']=='identity_admin' else 'invited officer',
+                       'url': '/api/v1'+row['path'], 'request': None, 'version': '<account version>', 'response': None})
     m=row['method']
     x=doc['paths'][row['path']][m.lower()]
     profile={'all':'Pilot + test','operational':'Test workflow','test':'Test controls'}[row['mode']]
@@ -64,8 +66,8 @@ for row in routes:
     page.append(f'''<details id="{op}" data-m="{m}" data-mode="{row['mode']}"><summary><strong class="{m}">{m}</strong><code>{h(row['path'])}</code><small>{summary} · {profile} · {row["permission"]} · {ident}</small></summary>
     <section><p>Operation <code>{op}</code> &nbsp; / &nbsp; Example identity <b>{ident}</b> &nbsp; / &nbsp; Required grant <b>{row['permission']}</b></p>
     <p>Query parameters &nbsp; {h(query) if query else 'None declared'}</p>
-    <pre>{h(chr(10).join(hdr))}</pre><div class="grid"><div><h3>Request body</h3><pre>{show(s['request']) if s['request'] is not None else 'No body'}</pre></div>
-    <div><h3>Response &nbsp; {row['status']}</h3><pre>{show(s['response'])}</pre></div></div></section></details>''')
+    <pre>{h(chr(10).join(hdr))}</pre><div class="grid"><div><h3>Request body</h3><pre>{show(s['request']) if s['request'] is not None else ('See OpenAPI schema' if op in identity_routes and m != 'GET' else 'No body')}</pre></div>
+    <div><h3>Response &nbsp; {row['status']}</h3><pre>{show(s['response']) if op not in identity_routes else 'See OpenAPI schema'}</pre></div></div></section></details>''')
 page.append('''</article><script>
 const byId=id=>document.getElementById(id), cards=[...document.querySelectorAll("details")];
 function filter(){

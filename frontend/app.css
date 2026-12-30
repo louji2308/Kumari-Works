@@ -101,16 +101,20 @@ button.danger { background: #a53e21; color: white }
 .segmented { display: flex; gap: 2px; padding: 4px; background: #f0f3ef; border-radius: 10px; flex-wrap: wrap }
 .mode { font-size: .84rem; padding: 6px 12px; background: transparent; color: var(--muted); border-radius: 7px; min-height: 32px }
 .mode[aria-pressed=true] { background: white; color: var(--pine); box-shadow: 0 1px 4px #1232 }
-#matrix { max-height: 480px }
-#matrix table { border-collapse: separate; border-spacing: 5px; min-width: 685px; table-layout: fixed }
-#matrix th,#matrix td { border: none; text-align: center; padding: 0; font-size: .82rem; line-height: 1.3 }
-#matrix th:first-child { position: sticky; left: 0; text-align: left; background: white; color: var(--ink); width: 20%; font-size: .91rem; z-index: 1 }
-#matrix th small { margin-left: 3px; color: var(--muted); font-weight: 450 }
-#matrix thead th { position: sticky; top: 0; background: white; padding-bottom: 8px; z-index: 2 }
-#matrix thead th:first-child { z-index: 3 }
+#matrix { container-type: inline-size }
+#matrix table { border-collapse: separate; border-spacing: clamp(2px,.5vw,5px); table-layout: fixed }
+#matrix th,#matrix td { border: none; text-align: center; padding: 0; font-size: .8rem; line-height: 1.3; overflow-wrap: anywhere }
+#matrix th:first-child { text-align: left; color: var(--ink); width: 24%; padding-right: 3px }
+#matrix thead th { padding-bottom: 5px; vertical-align: bottom }
+#matrix .stage-short { display: none }
 #matrix tfoot :is(th,td) { padding-top: 9px; border-top: 1px solid var(--line); font-weight: 750 }
-.heat { width: 100%; min-height: 46px; font-size: 1rem; border-radius: 7px; padding: 6px; font-weight: 680 }
-.heat:hover,.heat[aria-pressed=true] { outline: 2px solid #c66935; outline-offset: -2px }
+.heat { display: block; width: 100%; min-height: 0; height: clamp(27px,4vw,40px); border-radius: 6px; padding: 0 }
+.heat:hover,.heat:focus-visible,.heat[aria-pressed=true] { outline: 2px solid #c66935; outline-offset: -2px }
+@container (max-width: 560px) {
+  #matrix .stage-full { display: none }
+  #matrix .stage-short { display: inline }
+  #matrix th { font-size: .65rem }
+}
 .h0 { background: #eff2ec; color: #69766f }
 .h1 { background: #def0d1; color: #25473a }
 .h2 { background: #bbe2bf; color: #1e4536 }
@@ -127,17 +131,38 @@ button.danger { background: #a53e21; color: white }
 .physical { display: flex; gap: 8px; align-items: center; font-size: .89rem }
 progress { width: 70px; height: 9px; accent-color: var(--teal) }
 .login {
-  width: min(950px,93vw); min-height: 600px; margin: max(24px,calc(50dvh - 320px)) auto;
-  display: grid; grid-template-columns: 1fr 1fr; border-radius: 25px; background: white;
-  overflow: hidden; border: 1px solid var(--line); box-shadow: 0 28px 80px #192d2510;
+  width: min(950px,93vw); min-height: 610px; margin: max(24px,calc(50dvh - 335px)) auto;
+  display: grid; grid-template-columns: 1fr 1fr; border-radius: 30px; color: #3c241b;
+  overflow: hidden; background: #f0d0bc; border: 1px solid #f5dfd0;
+  box-shadow: 0 28px 80px #59331d1a;
 }
-.login-form,.intro { display: flex; flex-direction: column; gap: 30px; padding: clamp(24px,4vw,58px); justify-content: center }
-.intro { background: var(--pine); color: white; justify-content: space-between; position: relative; overflow: hidden }
-.intro .brand { padding: 0 }
-.intro .eyebrow { color: #f5b982 }
-.intro h1 { font-size: clamp(2rem,3.8vw,3.5rem); margin: 8px 0 }
-.intro p { font-size: 1.07rem }
-.landscape { height: 140px; margin: 0 -60px -60px; background: radial-gradient(circle at 73% 38%,#ffbf7d 0 31px,transparent 32px),repeating-radial-gradient(ellipse at 14% 172%,transparent 0 10px,#58947f 11px 12px,transparent 13px 16px); transform: rotate(-6deg) scale(1.3) }
+.intro {
+  padding: clamp(28px,5vw,65px) 18px 24px; min-width: 0;
+  background: #edccbb url("/images/kanniyakumari-sunrise.webp") center center / cover no-repeat;
+}
+.sign-in-brand {
+  display: flex; align-items: center; gap: 12px; width: fit-content; max-width: 100%;
+  margin: 0 auto; padding: 10px 20px 10px 12px; border: 1px solid #fff7e9d9;
+  background: #fff1e2bf; border-radius: 40px; backdrop-filter: blur(12px);
+}
+.sign-in-brand img {
+  width: 52px; height: 52px; flex: none; padding: 5px; object-fit: contain;
+  background: #fff9f0d9; border-radius: 50%;
+}
+.sign-in-brand div { padding-left: 12px; border-left: 1px solid #b67e65 }
+.sign-in-brand strong { display: block; font-size: clamp(1.2rem,2.9vw,1.7rem); line-height: 1.15 }
+.sign-in-brand small,.sign-in-hint { color: #704939 }
+.login-form {
+  display: flex; flex-direction: column; gap: 16px; padding: clamp(24px,4vw,47px);
+  background: linear-gradient(149deg,#fff2e4 0%,#f9e4d5 63%,#fff4e9 100%);
+}
+.login-form h1 { margin: 0; color: #422317; font-size: clamp(1.6rem,4vw,2.2rem) }
+.login-form .sign-in-hint { margin: -9px 0 2px }
+.login-form input { background: #fff8f0; border-color: #b9917d }
+.login-form .stack { gap: 10px }
+.login-form form button[type=submit] { background: #573427; border-color: #573427 }
+.login-form .secondary { color: #583124 }
+.login-form .password-visibility { justify-self: end; min-height: 30px; padding: 3px 8px }
 @media(max-width:1120px) {
   .metrics { grid-template-columns: repeat(2,minmax(0,1fr)) }
   .work-row { grid-template-columns: 1.5fr 1fr auto }
@@ -153,11 +178,17 @@ progress { width: 70px; height: 9px; accent-color: var(--teal) }
   .shell main { padding-top: 20px }
 }
 @media(max-width:660px) {
-  .login { display: block; margin: 0; width: 100%; border: none; border-radius: 0; min-height: 100dvh }
-  .intro { gap: 18px }
-  .intro h1 { font-size: 1.9rem; margin: 0 }
-  .intro p,.landscape { display: none }
-  .login-form { gap: 18px }
+  .login {
+    display: block; margin: 0; width: 100%; border: none; border-radius: 0; min-height: 100dvh;
+    background: #f0d0bc url("/images/kanniyakumari-sunrise.webp") center top / 100% auto no-repeat;
+    padding-bottom: max(8px,env(safe-area-inset-bottom));
+  }
+  .intro { background: none; min-height: clamp(230px,43dvh,400px); padding-top: max(26px,env(safe-area-inset-top)) }
+  .login-form {
+    position: relative; padding: 20px clamp(15px,5vw,27px); margin: -14px auto 0;
+    width: min(calc(100% - 16px),440px); border: 1px solid #fff8ed; border-radius: 29px;
+    background: linear-gradient(149deg,#fff2e4f0,#f9e4d5f5 63%,#fff4e9f5);
+  }
   .shell main { padding: 18px 12px 48px }
   header { margin-bottom: 16px }
   #page { gap: 14px }
@@ -170,10 +201,16 @@ progress { width: 70px; height: 9px; accent-color: var(--teal) }
   .work-row > div:nth-child(3) { grid-column: 1/-1; grid-row: 3 }
   .segmented { width: 100% }
   .mode { flex: 1; padding: 7px; min-height: 38px }
-  #matrix table { min-width: 625px }
-  #matrix th:first-child { width: 105px }
   .compact { min-height: 40px }
 }
 @media(prefers-reduced-motion:no-preference) {
   button, .stat { transition: background .15s, filter .15s, box-shadow .15s }
 }
+.auth-qr { width: min(100%,192px); height: auto; image-rendering: pixelated }
+.auth-secret { overflow-wrap: anywhere; user-select: all; padding: 10px 13px; border-radius: 9px; background: var(--cream); font-family: monospace }
+.account-options legend { margin-bottom: 8px; font-weight: 650 }
+.account-options .grid { gap: 8px }
+.account-options label { display: flex; align-items: baseline; font-weight: 450 }
+.account-options input { flex: none }
+.account-all { display: flex; align-items: baseline }
+.account-scope:has(.account-all input:checked) .account-limited { display: none }

@@ -28,6 +28,13 @@ def submit(page, api, user, password, code):
     page.locator('#login button[type=submit]').click()
 
 
+def check_heatmap_grid(heatmap):
+    grid = heatmap.locator('#matrix')
+    expect(grid.locator('table')).to_be_visible()
+    assert grid.evaluate('grid => grid.scrollWidth === grid.clientWidth')
+    assert grid.locator('.heat').evaluate_all('cells => cells.every(cell => cell.textContent.trim() === "")')
+
+
 def run(browser, api, user, password, secret, offline=False):
     page = browser.new_page(viewport={'width': 1280, 'height': 800})
     errors = []
@@ -51,6 +58,7 @@ def run(browser, api, user, password, secret, offline=False):
         expect(page.locator('.stat').filter(has_text='Eligible unbilled')).to_contain_text('₹3,75,000')
         expect(heatmap.get_by_role('button', name='All works · Built · 2/8')).to_be_visible()
         expect(heatmap.get_by_role('button', name='All works · Verified · 4/8')).to_be_visible()
+        check_heatmap_grid(heatmap)
         heatmap.get_by_role('button', name='Scheme', exact=True).click()
         expect(heatmap.get_by_role('rowheader', name='PIPE')).to_be_visible()
         heatmap.get_by_role('button', name='Work', exact=True).click()
@@ -66,10 +74,14 @@ def run(browser, api, user, password, secret, offline=False):
         expect(page.locator('#page')).to_contain_text('₹3,75,000')
         page.locator('#language').click()
         expect(page.locator('#page')).to_contain_text('பட்டியல் தகுதி')
-        page.set_viewport_size({'width': 375, 'height': 812})
         page.locator('nav a[href="#home"]').click()
         expect(heatmap.get_by_role('heading')).to_contain_text('நிலை வாரியான முன்னேற்றம்')
-        assert page.evaluate('document.documentElement.scrollWidth === window.innerWidth')
+        for width in (320, 375):
+            page.set_viewport_size({'width': width, 'height': 812})
+            for mode in ('வட்டாரம்', 'திட்டம்', 'பணி'):
+                heatmap.get_by_role('button', name=mode, exact=True).click()
+                check_heatmap_grid(heatmap)
+            assert page.evaluate('document.documentElement.scrollWidth === window.innerWidth')
         assert page.evaluate('Object.keys(localStorage).every(key => key === "kumari.language")')
         with page.expect_response(lambda response: response.url.endswith('/session/logout')
                                   and response.request.method == 'POST') as logout:

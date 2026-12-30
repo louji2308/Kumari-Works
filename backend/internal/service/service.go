@@ -15,6 +15,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -29,6 +30,7 @@ type App struct {
 	SourceFile string
 	Cors       string
 	Secret     []byte // KW_SECRET_KEY: seals TOTP secrets. Sign-in is refused when absent.
+	hashSlots  chan struct{}
 }
 type req struct {
 	*App
@@ -46,7 +48,7 @@ type req struct {
 type route struct {
 	Method, Path, Name, Mode, Perm string
 	Status                         int
-	Lock, Input                    bool
+	Lock, Input, Sensitive         bool
 }
 type issue struct {
 	status       int
@@ -162,13 +164,32 @@ func (q *req) audit(work, claim, entity, action string, detail M) {
 func (q *req) clock() {
 	check(q.scan("select now()+offset_days*interval '1 day',freshness_hours from runtime where mode=$1", q.Mode).Scan(&q.now, &q.freshness))
 }
-func (q *req) authenticate() {
-	token := q.r.Header.Get("Authorization")
-	if !strings.HasPrefix(token, "Bearer ") {
+func (q *req) touchSession() {
+	header := q.r.Header.Get("Authorization")
+	token, ok := strings.CutPrefix(header, "Bearer ")
+	if !ok || len(token) < 32 || len(token) > 200 {
 		fail(401, "LOGIN", "Bearer token required")
 	}
-	q.token = hash([]byte(strings.TrimPrefix(token, "Bearer ")))
-	e := q.scan("select o.id::text,a.id::text,a.role_code,i.permissions from identities i join assignments a on i.assignment_id=a.id join officers o on o.id=a.officer_id where i.token_hash=$1 and i.expires_at>now() and o.active and a.revoked_at is null and a.valid_during @> now()", q.token).Scan(&q.user, &q.assignment, &q.role, &q.perms)
+	q.token = hash([]byte(token))
+	// Touch outside the read-only snapshot. Never extend a session that has
+	// expired or been removed by a concurrent credential change.
+	_, err := q.DB.Exec(q.ctx, `update identities set last_seen_at=clock_timestamp()
+		where token_hash=$1 and not seeded and expires_at>clock_timestamp()
+		and last_seen_at>clock_timestamp()-make_interval(mins=>$2)`, q.token, idleMinutes)
+	check(err)
+}
+
+func (q *req) authenticate() {
+	e := q.scan(`select o.id::text,a.id::text,a.role_code,i.permissions
+		from identities i join assignments a on i.assignment_id=a.id
+		join officers o on o.id=a.officer_id
+		left join officer_accounts c on c.officer_id=o.id
+		where i.token_hash=$1 and i.expires_at>clock_timestamp() and o.active
+		and a.revoked_at is null and a.valid_during @> clock_timestamp()
+		and (i.seeded or i.last_seen_at>clock_timestamp()-make_interval(mins=>$3))
+		and (o.synthetic and $2='test' or
+		    not o.synthetic and not i.seeded and c.state='active' and a.order_ref='IDENTITY')`,
+		q.token, q.Mode, idleMinutes).Scan(&q.user, &q.assignment, &q.role, &q.perms)
 	if errors.Is(e, pgx.ErrNoRows) {
 		fail(401, "LOGIN", "Access expired or revoked")
 	}
@@ -211,7 +232,13 @@ func (a *App) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		if origin := r.Header.Get("Origin"); origin != "" && a.Cors != "" && origin == a.Cors {
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		origin := r.Header.Get("Origin")
+		if a.Mode == "pilot" && origin != "" && origin != a.Cors {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		if origin != "" && origin == a.Cors {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Headers", "Authorization,Content-Type,Idempotency-Key,If-Match")
@@ -238,7 +265,7 @@ func (a *App) handle(w http.ResponseWriter, r *http.Request, rt route, in, out *
 				if strings.HasPrefix(z.Code, "23") || z.Code == "40001" || z.Code == "40P01" {
 					e = issue{409, "CONSTRAINT", "Concurrent or inconsistent update"}
 				} else {
-					log.Printf("request=%s database error %s %s", q.request, z.Code, z.Message)
+					log.Printf("request=%s database error %s", q.request, z.Code)
 				}
 			case error:
 				if errors.Is(z, pgx.ErrNoRows) {
@@ -263,7 +290,13 @@ func (a *App) handle(w http.ResponseWriter, r *http.Request, rt route, in, out *
 	}
 	// Public operations (sign-in) take no bearer and store no response: a session token must never reach the idempotency table.
 	public := rt.Perm == "public"
+	identity := strings.HasPrefix(rt.Path, "/identity/")
 	write := rt.Method != "GET"
+	storeResponse := write && !rt.Sensitive
+	if public && !a.authBudget(q.ctx, r.RemoteAddr, rt.Path) {
+		w.Header().Set("Retry-After", "300")
+		fail(429, "AUTH_RATE_LIMIT", "Too many requests. Wait a few minutes and try again.")
+	}
 	if write {
 		var e error
 		if !public {
@@ -278,7 +311,13 @@ func (a *App) handle(w http.ResponseWriter, r *http.Request, rt route, in, out *
 			}
 			q.version = num(s[1 : len(s)-1])
 		}
-		q.data, e = io.ReadAll(http.MaxBytesReader(w, r.Body, 9<<20))
+		limit := int64(9 << 20)
+		if public {
+			limit = 8 << 10
+		} else if identity {
+			limit = 24 << 10
+		}
+		q.data, e = io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 		if e != nil {
 			fail(413, "SIZE", "Upload too large")
 		}
@@ -294,6 +333,17 @@ func (a *App) handle(w http.ResponseWriter, r *http.Request, rt route, in, out *
 			fail(415, "BINARY", "Use application/octet-stream")
 		}
 	}
+	if !public {
+		q.touchSession()
+	} else if a.hashSlots != nil && rt.Path != "/auth/enrollment/start" {
+		select {
+		case a.hashSlots <- struct{}{}:
+			defer func() { <-a.hashSlots }()
+		default:
+			w.Header().Set("Retry-After", "2")
+			fail(429, "AUTH_BUSY", "Sign-in is busy. Try again shortly.")
+		}
+	}
 	var e error
 	opts := pgx.TxOptions{}
 	if !write {
@@ -304,7 +354,13 @@ func (a *App) handle(w http.ResponseWriter, r *http.Request, rt route, in, out *
 	check(e)
 	defer q.tx.Rollback(context.Background())
 	if public {
-		result := normalized(q.login())
+		var result any
+		if rt.Path == "/auth/login" {
+			result = q.login()
+		} else {
+			result = q.enrollment()
+		}
+		result = normalized(result)
 		if e = out.Validate(result); e != nil {
 			panic(fmt.Errorf("response contract %s: %w", rt.Name, e))
 		}
@@ -326,7 +382,7 @@ func (a *App) handle(w http.ResponseWriter, r *http.Request, rt route, in, out *
 	var result any
 	op := r.Method + " " + r.URL.Path
 	digest := hash(append([]byte(r.Header.Get("If-Match")+"|"), q.data...))
-	if write {
+	if storeResponse {
 		var h string
 		err := q.scan("select request_hash,response from idempotency where principal=$1 and operation=$2 and key=$3", q.user, op, q.key).Scan(&h, &result)
 		if err == nil {
@@ -336,9 +392,14 @@ func (a *App) handle(w http.ResponseWriter, r *http.Request, rt route, in, out *
 		}
 	}
 	if result == nil {
-		if write {
+		switch {
+		case identity && write:
+			result = q.writeIdentity()
+		case identity:
+			result = q.readIdentity()
+		case write:
 			result = q.command()
-		} else {
+		default:
 			result = q.read()
 		}
 		if b, ok := result.([]byte); ok {
@@ -352,8 +413,10 @@ func (a *App) handle(w http.ResponseWriter, r *http.Request, rt route, in, out *
 		if e = out.Validate(result); e != nil {
 			panic(fmt.Errorf("response contract %s: %w", rt.Name, e))
 		}
-		if write {
+		if storeResponse {
 			q.exec("insert into idempotency values($1,$2,$3,$4,$5,now()+interval '30 days')", q.user, op, q.key, digest, result)
+		}
+		if write && !identity {
 			q.audit("", "", q.user, rt.Name, M{"reason": rt.Path})
 		}
 	}
@@ -370,11 +433,19 @@ func Open(ctx context.Context) (*App, error) {
 	if mode != "test" && mode != "pilot" {
 		return nil, errors.New("set KW_MODE=test or pilot")
 	}
-	url := os.Getenv("DATABASE_URL")
-	if url == "" {
+	origin := os.Getenv("KW_ORIGIN")
+	if mode == "pilot" {
+		u, err := url.Parse(origin)
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
+			u.Opaque != "" || origin != "https://"+u.Host {
+			return nil, errors.New("pilot requires KW_ORIGIN set to the exact public HTTPS origin")
+		}
+	}
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
 		return nil, errors.New("DATABASE_URL required")
 	}
-	cfg, e := pgxpool.ParseConfig(url)
+	cfg, e := pgxpool.ParseConfig(databaseURL)
 	if e != nil {
 		return nil, e
 	}
@@ -390,5 +461,9 @@ func Open(ctx context.Context) (*App, error) {
 		db.Close()
 		return nil, e
 	}
-	return &App{DB: db, Mode: mode, Source: os.Getenv("KW_SOURCE_URL"), SourceFile: os.Getenv("KW_SOURCE_FILE"), Cors: os.Getenv("KW_ORIGIN"), Secret: secret}, nil
+	if mode == "pilot" && len(secret) != 32 {
+		db.Close()
+		return nil, errors.New("pilot requires KW_SECRET_KEY")
+	}
+	return &App{DB: db, Mode: mode, Source: os.Getenv("KW_SOURCE_URL"), SourceFile: os.Getenv("KW_SOURCE_FILE"), Cors: origin, Secret: secret, hashSlots: make(chan struct{}, 4)}, nil
 }

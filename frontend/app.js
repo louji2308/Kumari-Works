@@ -3,6 +3,7 @@ import {overview, register, detail} from './works.js'
 import {render as workflow} from './workflow.js'
 import {render as district} from './district.js'
 import {render as imports} from './imports.js'
+import {developmentOrigin,selectApiOrigin,enrollmentMarkup,bindEnrollment,clearIdentitySecrets,renderOfficers} from './identity.js'
 
 const app = document.querySelector('#app')
 const notice = document.querySelector('#notice')
@@ -11,7 +12,11 @@ let session
 let generation = 0
 let callbacks = new Map()
 let noticeTimer
-let origin = 'http://127.0.0.1:8080'
+const development = developmentOrigin(location)
+let origin = development ? 'http://127.0.0.1:8080' : location.origin
+let enrollmentCleanup
+let enrolling = false
+let loginUsername = ''
 const t = (en, ta) => locale === 'ta' && ta ? ta : en
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char =>
   ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[char]))
@@ -60,7 +65,8 @@ const pages = {
   finance: ['Payments','பணப் பரிமாற்றம்',district,'finance test'],
   planning: ['Planning','திட்டமிடல்',district,'plan'],
   reports: ['Reports','அறிக்கைகள்',district,'audit export'],
-  admin: ['Administration','நிர்வாகம்',district,'admin_read']
+  admin: ['Administration','நிர்வாகம்',district,'admin_read'],
+  officers: ['Officer accounts','அலுவலர் கணக்குகள்',renderOfficers,'identity_admin']
 }
 const menu = {
   home:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
@@ -72,7 +78,8 @@ const menu = {
   planning:'M4 5h16v16H4z M8 3v4 M16 3v4 M4 10h16 M8 15l3 2 5-4',
   imports:'M4 6a8 3 0 1 0 16 0a8 3 0 1 0-16 0 M4 6v12a8 3 0 1 0 16 0V6 M4 12a8 3 0 1 0 16 0',
   reports:'M4 4v16h17 M9 15V9 M14 15V5 M19 15v-3',
-  admin:'M4 7h6m4 0h6M4 17h10m4 0h2 M10 5h4v4h-4z M14 15h4v4h-4z'
+  admin:'M4 7h6m4 0h6M4 17h10m4 0h2 M10 5h4v4h-4z M14 15h4v4h-4z',
+  officers:'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2z'
 }
 const icon = path => `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg>`
 const brand = `<div class="brand"><i aria-hidden="true">K</i>Kumari Works</div>`
@@ -86,8 +93,17 @@ function toast(message) {
   clearTimeout(noticeTimer)
   noticeTimer = setTimeout(() => notice.hidden = true, 4500)
 }
+const authProblems = {
+  INVITATION: ['This invitation has expired, has been used, or is invalid. Ask your identity administrator for a new invitation.','இந்த அழைப்பு காலாவதியானது, ஏற்கெனவே பயன்படுத்தப்பட்டது அல்லது தவறானது. புதிய அழைப்புக்கு அடையாள நிர்வாகியை அணுகவும்.'],
+  ENROLLMENT_CODE: ['That code was not accepted. Check the Kumari Works entry and try its current six-digit code.','அந்தக் குறியீடு ஏற்கப்படவில்லை. Kumari Works பதிவைச் சரிபார்த்து, தற்போதைய ஆறு இலக்கக் குறியீட்டை முயற்சிக்கவும்.'],
+  LOCKED: ['Too many failed attempts. Wait 15 minutes before signing in again.','பலமுறை உள்நுழைவு தோல்வியடைந்தது. மீண்டும் முயலும் முன் 15 நிமிடங்கள் காத்திருக்கவும்.'],
+  AUTH_RATE_LIMIT: ['Too many requests. Wait a few minutes and try again.','அதிகமான கோரிக்கைகள். சில நிமிடங்கள் காத்திருந்து மீண்டும் முயற்சிக்கவும்.'],
+  AUTH_BUSY: ['Sign-in is busy. Try again shortly.','உள்நுழைவுச் சேவை பரபரப்பாக உள்ளது. சற்று நேரத்தில் மீண்டும் முயற்சிக்கவும்.'],
+  SIGN_IN_UNAVAILABLE: ['Sign-in is temporarily unavailable. Contact your identity administrator.','தற்காலிகமாக உள்நுழைய முடியவில்லை. அடையாள நிர்வாகியைத் தொடர்புகொள்ளவும்.']
+}
 function problem(error) {
-  const message = error.status === 401 ? t('Sign-in failed or session expired.','உள்நுழைவு தோல்வி அல்லது அமர்வு முடிந்தது.')
+  const translated = Object.hasOwn(authProblems,error.code) ? authProblems[error.code] : undefined
+  const message = translated ? t(...translated) : error.status === 401 ? t('Sign-in failed or session expired.','உள்நுழைவு தோல்வி அல்லது அமர்வு முடிந்தது.')
     : error.status === 403 ? t('Your assignment does not allow this action.','இந்த செயலுக்கு அனுமதி இல்லை.')
     : error instanceof TypeError && /fetch|network/i.test(error.message)
       ? t('The API cannot be reached. Check the origin and connection.','சேவையக இணைப்பைச் சரிபார்க்கவும்.')
@@ -97,40 +113,84 @@ function problem(error) {
 function warn(message) {
   const warning = document.querySelector('#warning')
   warning.textContent = message
-  warning.hidden = false
-  warning.scrollIntoView({block:'nearest'})
+  warning.hidden = !message
+  if (message) warning.scrollIntoView({block:'nearest'})
 }
 function signIn(message='') {
   generation++
+  enrollmentCleanup?.()
+  enrollmentCleanup = undefined
+  clearIdentitySecrets(app)
   session = undefined
   callbacks.clear()
   notice.hidden = true
   document.documentElement.lang = locale
   document.title = 'Kumari Works'
   app.innerHTML = `<main id="page" class="login" tabindex="-1">
-    <div class="intro">${brand}
-      <div><div class="eyebrow">Kanniyakumari · KKH-35</div>
-      <h1>${t('District works','மாவட்டப் பணிகள்')}</h1>
-      <p>${t('Track field progress, review evidence and follow claims through payment.','பணி முன்னேற்றம், சான்றுகள் மற்றும் பணப்பட்டியல்களைக் கண்காணிக்கவும்.')}</p></div>
-      <div class="landscape" aria-hidden="true"></div>
+    <div class="intro">
+      <div class="sign-in-brand">
+        <img src="/images/tamil-nadu-emblem.png" width="52" height="52" alt="${t('Tamil Nadu Government emblem','தமிழ்நாடு அரசு சின்னம்')}">
+        <div><strong>Kumari Works</strong><small>${t('Public works monitoring','பொதுப் பணிகள் கண்காணிப்பு')}</small></div>
+      </div>
     </div>
-    <section class="login-form"><div class="between"><h2>${t('Sign in','உள்நுழைக')}</h2>${language()}</div>
+    <section class="login-form"><div class="between"><h1>${enrolling ? t('Set up account','கணக்கை அமைக்கவும்') : t('Welcome back','மீண்டும் வரவேற்கிறோம்')}</h1>${language()}</div>
+    ${enrolling ? '' : `<p class="sign-in-hint">${t('Sign in to continue with Kumari Works.','தொடர Kumari Works இல் உள்நுழைக.')}</p>`}
     <div class="warning" id="warning" role="alert" hidden></div>
-    <form class="stack" id="login">
+    ${enrolling ? `${enrollmentMarkup(t)}
+      <button id="backToLogin" type="button" class="secondary">${t('Back to sign in','உள்நுழைவுக்குத் திரும்பவும்')}</button>` : `<form class="stack" id="login">
       <fieldset class="stack" id="credentials">
-      <label>${t('Username','பயனர் பெயர்')}<input id="liveUser" autocomplete="username" required></label>
+      <label>${t('Username','பயனர் பெயர்')}<input id="liveUser" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(loginUsername)}" required></label>
       <label>${t('Password','கடவுச்சொல்')}<input id="livePass" type="password" autocomplete="current-password" required></label>
-      <label>${t('Authenticator code','அங்கீகாரக் குறியீடு')}<input id="liveCode" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" required></label>
+      <button id="togglePassword" type="button" class="secondary compact password-visibility" aria-controls="livePass" aria-pressed="false">${t('Show password','கடவுச்சொல்லைக் காட்டவும்')}</button>
+      <label>${t('Authenticator code','அங்கீகாரக் குறியீடு')}<input id="liveCode" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></label>
       </fieldset>
-      <label id="tokenLabel" hidden>${t('Test token','சோதனை டோக்கன்')}<input id="liveToken" type="password" autocomplete="off" disabled required></label>
-      <label>${t('API origin','API முகவரி')}<input id="liveOrigin" type="url" required value="${esc(origin)}"></label>
+      ${development ? `<label id="tokenLabel" hidden>${t('Test token','சோதனை டோக்கன்')}<input id="liveToken" type="password" autocomplete="off" disabled required></label>
+      <label>${t('API origin','API முகவரி')}<input id="liveOrigin" type="url" required value="${esc(origin)}"></label>` : ''}
       <button type="submit">${t('Sign in','உள்நுழைக')} →</button>
-      <button id="useToken" type="button" class="secondary">${t('Use a test token','சோதனை டோக்கன் பயன்படுத்தவும்')}</button>
-    </form></section></main>`
+      ${development ? `<button id="useToken" type="button" class="secondary">${t('Use a test token','சோதனை டோக்கன் பயன்படுத்தவும்')}</button>` : ''}
+      <button id="setUp" type="button" class="secondary">${t('Set up account','கணக்கை அமைக்கவும்')}</button>
+      <small>${t('Need to reset your password or authenticator? Contact your identity administrator.','கடவுச்சொல் அல்லது அங்கீகாரச் செயலியை மீட்டமைக்க உங்கள் அடையாள நிர்வாகியைத் தொடர்புகொள்ளவும்.')}</small>
+    </form>`}</section></main>`
   if (message) warn(message)
+  function apiAt(override, tokenProvider) {
+    origin = selectApiOrigin(location,override,t)
+    return kumari(origin,tokenProvider)
+  }
+  if (enrolling) {
+    const back = document.querySelector('#backToLogin')
+    back.onclick = () => {
+      enrolling = false
+      signIn()
+      document.querySelector('#setUp').focus()
+    }
+    enrollmentCleanup = bindEnrollment({container:app.querySelector('[data-enrollment]'),t,date,problem,warn,
+      api:() => apiAt(origin),
+      onComplete:username => {
+        enrolling = false
+        loginUsername = username
+        signIn()
+        toast(t('Account activated. Sign in with your new password and the next authenticator code.','கணக்கு செயல்படுத்தப்பட்டது. புதிய கடவுச்சொல் மற்றும் அடுத்த அங்கீகாரக் குறியீட்டுடன் உள்நுழையவும்.'))
+        document.querySelector('#livePass').focus()
+      }})
+    return
+  }
   const login = document.querySelector('#login')
-  const {credentials,liveUser,livePass,liveCode,liveOrigin,liveToken,useToken} = login.elements
-  useToken.onclick = () => {
+  const {credentials,liveUser,livePass,liveCode,liveOrigin,liveToken,useToken,setUp,togglePassword} = login.elements
+  togglePassword.onclick = () => {
+    const visible = livePass.type === 'password'
+    livePass.type = visible ? 'text' : 'password'
+    togglePassword.setAttribute('aria-pressed',String(visible))
+    togglePassword.textContent = visible ? t('Hide password','கடவுச்சொல்லை மறைக்கவும்') : t('Show password','கடவுச்சொல்லைக் காட்டவும்')
+  }
+  setUp.onclick = () => {
+    try {
+      origin = selectApiOrigin(location,liveOrigin?.value,t)
+      loginUsername = liveUser.value
+      enrolling = true
+      signIn()
+    } catch (error) { warn(problem(error)) }
+  }
+  if (useToken) useToken.onclick = () => {
     credentials.hidden = credentials.disabled = !credentials.disabled
     document.querySelector('#tokenLabel').hidden = liveToken.disabled = !credentials.disabled
     useToken.textContent = credentials.disabled ? t('Use password and code','கடவுச்சொல் பயன்படுத்தவும்') : t('Use a test token','சோதனை டோக்கன் பயன்படுத்தவும்')
@@ -142,24 +202,22 @@ function signIn(message='') {
     const button = login.querySelector('[type=submit]')
     button.disabled = true
     try {
-      const target = new URL(liveOrigin.value)
-      if (!['https:','http:'].includes(target.protocol) || target.origin !== liveOrigin.value.replace(/\/$/,''))
-        throw Error(t('Enter only the API origin, including its port.','API முகவரி மற்றும் போர்ட் மட்டும் உள்ளிடவும்.'))
-      origin = target.origin
-      let token = liveToken.value.trim()
-      const api = kumari(origin, () => token)
+      let token = credentials.disabled ? liveToken.value.trim() : undefined
+      const api = apiAt(liveOrigin?.value,() => token)
       if (!credentials.disabled) {
         const body = {username:liveUser.value.trim(),password:livePass.value,code:liveCode.value}
-        token = (await api.request('auth/login',{body,key:crypto.randomUUID()})).token
+        token = (await api.request('auth/login',{body})).token
       }
       const me = await api.request('me')
       if (!login.isConnected) return
+      loginUsername = ''
       session = {api,me,uploads:new Map(),pending:new Map()}
       await refresh()
     } catch (error) {
       if (login.isConnected) warn(problem(error))
     } finally {
-      livePass.value = liveCode.value = liveToken.value = ''
+      livePass.value = liveCode.value = ''
+      if (liveToken) liveToken.value = ''
       button.disabled = false
     }
   }
@@ -253,13 +311,17 @@ async function refresh() {
   let [route,id=''] = location.hash.slice(1).split('/')
   if (!Object.hasOwn(pages,route)) route = 'home'
   if (!/^[\w-]*$/.test(id)) id = ''
+  const {permissions} = session.me
+  if (permissions.includes('identity_admin') && !permissions.includes('read') && route === 'home') route = 'officers'
   const ctx = context(route,id,handlers,turn)
-  const visible = key => !pages[key][3] || pages[key][3].split(' ').some(ctx.can)
+  const visible = key => (key === 'officers' || ctx.can('read'))
+    && (!pages[key][3] || pages[key][3].split(' ').some(ctx.can))
   const section = ({work:'works',task:'tasks',claim:'claims',import:'imports',measurements:'works',evidence:'works'})[route] || route
   const [en,ta,render] = pages[route]
   document.documentElement.lang = locale
   document.title = t(en,ta)+' · Kumari Works'
   callbacks = handlers
+  clearIdentitySecrets(app)
   app.innerHTML = `<div class="shell">
     <aside>${brand}<nav>${Object.keys(menu).filter(visible).map(key =>
       `<a href="#${key}" ${key===section?'aria-current="page"':''}>${icon(menu[key])}${t(...pages[key])}</a>`).join('')}</nav>
@@ -276,11 +338,12 @@ async function refresh() {
     if (!visible(route)) throw Object.assign(Error(),{status:403})
     let mount
     ctx.onMount = fn => { mount = fn }
-    ctx.catalog = await ctx.get('catalog')
+    if (route !== 'officers') ctx.catalog = await ctx.get('catalog')
     const html = await render(ctx)
     if (turn === generation) {
       page.innerHTML = html
       mount?.()
+      return page
     }
   } catch (error) {
     if (turn !== generation) return
@@ -339,7 +402,15 @@ document.querySelector('.skip').onclick = event => {
   document.querySelector('#page')?.focus()
 }
 window.addEventListener('hashchange', () => {
+  enrolling = false
   window.scrollTo(0,0)
   refresh()
+})
+window.addEventListener('pagehide', () => {
+  enrollmentCleanup?.()
+  clearIdentitySecrets(app)
+})
+window.addEventListener('pageshow', event => {
+  if (event.persisted) refresh()
 })
 signIn()
