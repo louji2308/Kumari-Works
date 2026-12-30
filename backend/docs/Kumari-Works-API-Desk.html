@@ -27,8 +27,8 @@ code{overflow-wrap:anywhere}section div{min-width:0}section p{font-size:14px;max
 <span id="n" aria-live="polite"></span></div></nav>
 <article><h2>Endpoint reference</h2>
 <p>Start with <code>GET /me</code>, <code>GET /dashboard</code> and <code>GET /works</code>. Open any row to see its permission, headers, parameters and sample payload. Check <code>api/openapi.yaml</code> for field constraints.</p>
-<details id="getMe" data-m="GET" data-mode="all"><summary><strong class="GET">GET</strong><code>/me</code><small>Resolve the bearer identity and permissions · Pilot + test · read · pd</small></summary>
-    <section><p>Operation <code>getMe</code> &nbsp; / &nbsp; Example identity <b>pd</b> &nbsp; / &nbsp; Required grant <b>read</b></p>
+<details id="getMe" data-m="GET" data-mode="all"><summary><strong class="GET">GET</strong><code>/me</code><small>Resolve the bearer identity and permissions · Pilot + test · self · pd</small></summary>
+    <section><p>Operation <code>getMe</code> &nbsp; / &nbsp; Example identity <b>pd</b> &nbsp; / &nbsp; Required grant <b>self</b></p>
     <p>Query parameters &nbsp; None declared</p>
     <pre>GET /api/v1/me
 Authorization: Bearer &lt;session&gt;</pre><div class="grid"><div><h3>Request body</h3><pre>No body</pre></div>
@@ -4586,7 +4586,7 @@ Content-Type: application/json</pre><div class="grid"><div><h3>Request body</h3>
   &quot;changed&quot;: 0,
   &quot;rows&quot;: 8
 }</pre></div></div></section></details>
-<details id="postAuthLogin" data-m="POST" data-mode="all"><summary><strong class="POST">POST</strong><code>/auth/login</code><small>Sign in with username, password and authenticator code. Returns a bearer session valid for 30 days. · Pilot + test · public · enrolled officer</small></summary>
+<details id="postAuthLogin" data-m="POST" data-mode="all"><summary><strong class="POST">POST</strong><code>/auth/login</code><small>Sign in with username, password and authenticator code. Returns a bearer session with an eight-hour absolute and a 20-minute idle lifetime. · Pilot + test · public · enrolled officer</small></summary>
     <section><p>Operation <code>postAuthLogin</code> &nbsp; / &nbsp; Example identity <b>enrolled officer</b> &nbsp; / &nbsp; Required grant <b>public</b></p>
     <p>Query parameters &nbsp; None declared</p>
     <pre>POST /api/v1/auth/login
@@ -4599,6 +4599,65 @@ Content-Type: application/json</pre><div class="grid"><div><h3>Request body</h3>
   &quot;token&quot;: &quot;&lt;session&gt;&quot;,
   &quot;expiresAt&quot;: &quot;&lt;expiry timestamp&gt;&quot;
 }</pre></div></div></section></details>
+<details id="postAuthEnrollmentStart" data-m="POST" data-mode="all"><summary><strong class="POST">POST</strong><code>/auth/enrollment/start</code><small>Open an officer invitation. Returns the authenticator setup key and locally rendered QR PNG. · Pilot + test · public · invited officer</small></summary>
+    <section><p>Operation <code>postAuthEnrollmentStart</code> &nbsp; / &nbsp; Example identity <b>invited officer</b> &nbsp; / &nbsp; Required grant <b>public</b></p>
+    <p>Query parameters &nbsp; None declared</p>
+    <pre>POST /api/v1/auth/enrollment/start
+Content-Type: application/json</pre><div class="grid"><div><h3>Request body</h3><pre>See OpenAPI schema</pre></div>
+    <div><h3>Response &nbsp; 200</h3><pre>See OpenAPI schema</pre></div></div></section></details>
+<details id="postAuthEnrollmentComplete" data-m="POST" data-mode="all"><summary><strong class="POST">POST</strong><code>/auth/enrollment/complete</code><small>Confirm the new password and first authenticator code using a single-use invitation. · Pilot + test · public · invited officer</small></summary>
+    <section><p>Operation <code>postAuthEnrollmentComplete</code> &nbsp; / &nbsp; Example identity <b>invited officer</b> &nbsp; / &nbsp; Required grant <b>public</b></p>
+    <p>Query parameters &nbsp; None declared</p>
+    <pre>POST /api/v1/auth/enrollment/complete
+Content-Type: application/json</pre><div class="grid"><div><h3>Request body</h3><pre>See OpenAPI schema</pre></div>
+    <div><h3>Response &nbsp; 200</h3><pre>See OpenAPI schema</pre></div></div></section></details>
+<details id="getIdentityOptions" data-m="GET" data-mode="all"><summary><strong class="GET">GET</strong><code>/identity/options</code><small>List the approved roles, blocks and schemes. · Pilot + test · identity_admin · identity administrator</small></summary>
+    <section><p>Operation <code>getIdentityOptions</code> &nbsp; / &nbsp; Example identity <b>identity administrator</b> &nbsp; / &nbsp; Required grant <b>identity_admin</b></p>
+    <p>Query parameters &nbsp; None declared</p>
+    <pre>GET /api/v1/identity/options
+Authorization: Bearer &lt;session&gt;</pre><div class="grid"><div><h3>Request body</h3><pre>No body</pre></div>
+    <div><h3>Response &nbsp; 200</h3><pre>See OpenAPI schema</pre></div></div></section></details>
+<details id="getIdentityOfficers" data-m="GET" data-mode="all"><summary><strong class="GET">GET</strong><code>/identity/officers</code><small>List managed officer accounts. · Pilot + test · identity_admin · identity administrator</small></summary>
+    <section><p>Operation <code>getIdentityOfficers</code> &nbsp; / &nbsp; Example identity <b>identity administrator</b> &nbsp; / &nbsp; Required grant <b>identity_admin</b></p>
+    <p>Query parameters &nbsp; limit, cursor</p>
+    <pre>GET /api/v1/identity/officers
+Authorization: Bearer &lt;session&gt;</pre><div class="grid"><div><h3>Request body</h3><pre>No body</pre></div>
+    <div><h3>Response &nbsp; 200</h3><pre>See OpenAPI schema</pre></div></div></section></details>
+<details id="postIdentityOfficers" data-m="POST" data-mode="all"><summary><strong class="POST">POST</strong><code>/identity/officers</code><small>Provision an officer account pending enrollment. · Pilot + test · identity_admin · identity administrator</small></summary>
+    <section><p>Operation <code>postIdentityOfficers</code> &nbsp; / &nbsp; Example identity <b>identity administrator</b> &nbsp; / &nbsp; Required grant <b>identity_admin</b></p>
+    <p>Query parameters &nbsp; None declared</p>
+    <pre>POST /api/v1/identity/officers
+Authorization: Bearer &lt;session&gt;
+Idempotency-Key: &lt;stable UUID&gt;
+Content-Type: application/json</pre><div class="grid"><div><h3>Request body</h3><pre>See OpenAPI schema</pre></div>
+    <div><h3>Response &nbsp; 201</h3><pre>See OpenAPI schema</pre></div></div></section></details>
+<details id="postIdentityOfficersOfficeridAccess" data-m="POST" data-mode="all"><summary><strong class="POST">POST</strong><code>/identity/officers/{officerId}/access</code><small>Change approved role or jurisdiction and revoke sessions. · Pilot + test · identity_admin · identity administrator</small></summary>
+    <section><p>Operation <code>postIdentityOfficersOfficeridAccess</code> &nbsp; / &nbsp; Example identity <b>identity administrator</b> &nbsp; / &nbsp; Required grant <b>identity_admin</b></p>
+    <p>Query parameters &nbsp; None declared</p>
+    <pre>POST /api/v1/identity/officers/{officerId}/access
+Authorization: Bearer &lt;session&gt;
+Idempotency-Key: &lt;stable UUID&gt;
+Content-Type: application/json
+If-Match: &quot;&lt;account version&gt;&quot;</pre><div class="grid"><div><h3>Request body</h3><pre>See OpenAPI schema</pre></div>
+    <div><h3>Response &nbsp; 200</h3><pre>See OpenAPI schema</pre></div></div></section></details>
+<details id="postIdentityOfficersOfficeridStatus" data-m="POST" data-mode="all"><summary><strong class="POST">POST</strong><code>/identity/officers/{officerId}/status</code><small>Suspend an officer or restore the account to pending enrollment. · Pilot + test · identity_admin · identity administrator</small></summary>
+    <section><p>Operation <code>postIdentityOfficersOfficeridStatus</code> &nbsp; / &nbsp; Example identity <b>identity administrator</b> &nbsp; / &nbsp; Required grant <b>identity_admin</b></p>
+    <p>Query parameters &nbsp; None declared</p>
+    <pre>POST /api/v1/identity/officers/{officerId}/status
+Authorization: Bearer &lt;session&gt;
+Idempotency-Key: &lt;stable UUID&gt;
+Content-Type: application/json
+If-Match: &quot;&lt;account version&gt;&quot;</pre><div class="grid"><div><h3>Request body</h3><pre>See OpenAPI schema</pre></div>
+    <div><h3>Response &nbsp; 200</h3><pre>See OpenAPI schema</pre></div></div></section></details>
+<details id="postIdentityOfficersOfficeridInvite" data-m="POST" data-mode="all"><summary><strong class="POST">POST</strong><code>/identity/officers/{officerId}/invite</code><small>Issue an initial or recovery invitation. The code is returned once and is never cached. · Pilot + test · identity_admin · identity administrator</small></summary>
+    <section><p>Operation <code>postIdentityOfficersOfficeridInvite</code> &nbsp; / &nbsp; Example identity <b>identity administrator</b> &nbsp; / &nbsp; Required grant <b>identity_admin</b></p>
+    <p>Query parameters &nbsp; None declared</p>
+    <pre>POST /api/v1/identity/officers/{officerId}/invite
+Authorization: Bearer &lt;session&gt;
+Idempotency-Key: &lt;stable UUID&gt;
+Content-Type: application/json
+If-Match: &quot;&lt;account version&gt;&quot;</pre><div class="grid"><div><h3>Request body</h3><pre>See OpenAPI schema</pre></div>
+    <div><h3>Response &nbsp; 200</h3><pre>See OpenAPI schema</pre></div></div></section></details>
 </article><script>
 const byId=id=>document.getElementById(id), cards=[...document.querySelectorAll("details")];
 function filter(){

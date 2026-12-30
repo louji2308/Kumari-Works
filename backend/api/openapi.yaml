@@ -2,8 +2,8 @@ openapi: 3.1.0
 info:
   title: Kumari Works | Local reference API
   version: 0.2.0
-  description: Synthetic test and read-only pilot profiles. Permission and mode applied
-    per operation. No government endpoints. See docs/handbook.md for constraints.
+  description: Synthetic development and HTTPS pilot profiles. Permission and mode
+    applied per operation. No government endpoints. See docs/handbook.md for constraints.
     Use bearer + Idempotency-Key on writes.
 servers:
 - url: /api/v1
@@ -48,7 +48,7 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
-      x-permission: read
+      x-permission: self
       x-mode: all
   /session/logout:
     post:
@@ -5742,7 +5742,7 @@ paths:
       operationId: postAuthLogin
       parameters: []
       summary: Sign in with username, password and authenticator code. Returns a bearer
-        session valid for 30 days.
+        session with an eight-hour absolute and a 20-minute idle lifetime.
       x-permission: public
       x-mode: all
       responses:
@@ -5761,6 +5761,245 @@ paths:
             schema:
               $ref: '#/components/schemas/LoginBody'
       security: []
+  /auth/enrollment/start:
+    post:
+      operationId: postAuthEnrollmentStart
+      parameters: []
+      summary: Open an officer invitation. Returns the authenticator setup key and
+        locally rendered QR PNG.
+      x-permission: public
+      x-mode: all
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnrollmentSetup'
+        default:
+          $ref: '#/components/responses/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnrollmentStart'
+      security: []
+      x-sensitive: true
+  /auth/enrollment/complete:
+    post:
+      operationId: postAuthEnrollmentComplete
+      parameters: []
+      summary: Confirm the new password and first authenticator code using a single-use
+        invitation.
+      x-permission: public
+      x-mode: all
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnrollmentActivated'
+        default:
+          $ref: '#/components/responses/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnrollmentComplete'
+      security: []
+      x-sensitive: true
+  /identity/options:
+    get:
+      operationId: getIdentityOptions
+      parameters: []
+      summary: List the approved roles, blocks and schemes.
+      x-permission: identity_admin
+      x-mode: all
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityOptions'
+        default:
+          $ref: '#/components/responses/Error'
+  /identity/officers:
+    get:
+      operationId: getIdentityOfficers
+      parameters:
+      - in: query
+        name: limit
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 25
+      - in: query
+        name: cursor
+        schema:
+          type: string
+      summary: List managed officer accounts.
+      x-permission: identity_admin
+      x-mode: all
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfficerAccountPage'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: postIdentityOfficers
+      parameters:
+      - in: header
+        name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+          format: uuid
+      summary: Provision an officer account pending enrollment.
+      x-permission: identity_admin
+      x-mode: all
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfficerAccount'
+        default:
+          $ref: '#/components/responses/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OfficerCreate'
+  /identity/officers/{officerId}/access:
+    post:
+      operationId: postIdentityOfficersOfficeridAccess
+      parameters:
+      - in: path
+        name: officerId
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: header
+        name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: header
+        name: If-Match
+        required: true
+        schema:
+          type: string
+      summary: Change approved role or jurisdiction and revoke sessions.
+      x-permission: identity_admin
+      x-mode: all
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfficerAccount'
+        default:
+          $ref: '#/components/responses/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OfficerAccess'
+  /identity/officers/{officerId}/status:
+    post:
+      operationId: postIdentityOfficersOfficeridStatus
+      parameters:
+      - in: path
+        name: officerId
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: header
+        name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: header
+        name: If-Match
+        required: true
+        schema:
+          type: string
+      summary: Suspend an officer or restore the account to pending enrollment.
+      x-permission: identity_admin
+      x-mode: all
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfficerAccount'
+        default:
+          $ref: '#/components/responses/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OfficerStatus'
+  /identity/officers/{officerId}/invite:
+    post:
+      operationId: postIdentityOfficersOfficeridInvite
+      parameters:
+      - in: path
+        name: officerId
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: header
+        name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: header
+        name: If-Match
+        required: true
+        schema:
+          type: string
+      summary: Issue an initial or recovery invitation. The code is returned once
+        and is never cached.
+      x-permission: identity_admin
+      x-mode: all
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnrollmentInvitation'
+        default:
+          $ref: '#/components/responses/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OfficerInvitation'
+      x-sensitive: true
 components:
   securitySchemes:
     token:
@@ -9303,6 +9542,359 @@ components:
       required:
       - token
       - expiresAt
+      additionalProperties: false
+    EnrollmentInvitation:
+      type: object
+      properties:
+        invitation:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{43}$
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+      - invitation
+      - expiresAt
+      additionalProperties: false
+    EnrollmentStart:
+      type: object
+      properties:
+        invitation:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{43}$
+      required:
+      - invitation
+      additionalProperties: false
+    EnrollmentSetup:
+      type: object
+      properties:
+        username:
+          type: string
+          pattern: ^[a-z0-9._-]{3,64}$
+        setupKey:
+          type: string
+          pattern: ^[A-Z2-7]{32}$
+        qrPng:
+          type: string
+          contentEncoding: base64
+          contentMediaType: image/png
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+      - username
+      - setupKey
+      - qrPng
+      - expiresAt
+      additionalProperties: false
+    EnrollmentComplete:
+      type: object
+      properties:
+        invitation:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{43}$
+        password:
+          type: string
+          minLength: 12
+          maxLength: 1024
+        code:
+          type: string
+          pattern: ^[0-9]{6}$
+      required:
+      - invitation
+      - password
+      - code
+      additionalProperties: false
+    EnrollmentActivated:
+      type: object
+      properties:
+        activated:
+          const: true
+      required:
+      - activated
+      additionalProperties: false
+    OfficerCreate:
+      type: object
+      properties:
+        role:
+          enum:
+          - acc
+          - ae
+          - aee
+          - bdo
+          - col
+          - data
+          - os
+          - pd
+          - prep
+          - qc
+          - review
+          - vp
+        district:
+          type: boolean
+        blockIds:
+          type: array
+          maxItems: 100
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+        schemes:
+          type: array
+          maxItems: 100
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+            maxLength: 100
+        limitPaise:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        username:
+          type: string
+          pattern: ^[a-z0-9._-]{3,64}$
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 120
+          pattern: \S
+      required:
+      - role
+      - district
+      - blockIds
+      - schemes
+      - username
+      - displayName
+      additionalProperties: false
+    OfficerAccess:
+      type: object
+      properties:
+        role:
+          enum:
+          - acc
+          - ae
+          - aee
+          - bdo
+          - col
+          - data
+          - os
+          - pd
+          - prep
+          - qc
+          - review
+          - vp
+        district:
+          type: boolean
+        blockIds:
+          type: array
+          maxItems: 100
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+        schemes:
+          type: array
+          maxItems: 100
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+            maxLength: 100
+        limitPaise:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          pattern: \S
+      required:
+      - role
+      - district
+      - blockIds
+      - schemes
+      - reason
+      additionalProperties: false
+    OfficerStatus:
+      type: object
+      properties:
+        action:
+          enum:
+          - suspend
+          - restore
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          pattern: \S
+      required:
+      - action
+      - reason
+      additionalProperties: false
+    OfficerInvitation:
+      type: object
+      properties:
+        kind:
+          enum:
+          - enrollment
+          - recovery
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          pattern: \S
+      required:
+      - kind
+      - reason
+      additionalProperties: false
+    OfficerAccount:
+      type: object
+      properties:
+        role:
+          enum:
+          - acc
+          - ae
+          - aee
+          - bdo
+          - col
+          - data
+          - os
+          - pd
+          - prep
+          - qc
+          - review
+          - vp
+        district:
+          type: boolean
+        blockIds:
+          type: array
+          maxItems: 100
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+        schemes:
+          type: array
+          maxItems: 100
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+            maxLength: 100
+        limitPaise:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        username:
+          type: string
+          pattern: ^[a-z0-9._-]{3,64}$
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 120
+          pattern: \S
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          minimum: 1
+        status:
+          enum:
+          - pending
+          - active
+          - suspended
+      required:
+      - role
+      - district
+      - blockIds
+      - schemes
+      - username
+      - displayName
+      - id
+      - version
+      - status
+      additionalProperties: false
+    OfficerAccountPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OfficerAccount'
+        asOf:
+          type: string
+          format: date-time
+        total:
+          type: integer
+          minimum: 0
+        nextCursor:
+          type: string
+      required:
+      - items
+      - asOf
+      - total
+      additionalProperties: false
+    IdentityOptions:
+      type: object
+      properties:
+        roles:
+          type: array
+          items:
+            type: object
+            properties:
+              code:
+                enum:
+                - acc
+                - ae
+                - aee
+                - bdo
+                - col
+                - data
+                - os
+                - pd
+                - prep
+                - qc
+                - review
+                - vp
+              name:
+                type: string
+                minLength: 1
+                maxLength: 120
+                pattern: \S
+            required:
+            - code
+            - name
+            additionalProperties: false
+        blocks:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                format: uuid
+              name:
+                type: string
+                minLength: 1
+                maxLength: 120
+                pattern: \S
+            required:
+            - id
+            - name
+            additionalProperties: false
+        schemes:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 100
+      required:
+      - roles
+      - blocks
+      - schemes
       additionalProperties: false
   responses:
     Error:

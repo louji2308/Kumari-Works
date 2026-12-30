@@ -1,14 +1,18 @@
 // Plain JS for browser and Capacitor. Inject a session provider. Never ship a token.
 export function kumari(base, tokenProvider) {
   const api = new URL(base.replace(/\/+$/, '')+'/api/v1/');
-  if (api.protocol !== 'https:' && !['localhost','127.0.0.1'].includes(api.hostname)) throw Error('HTTPS required outside localhost');
+  if (api.protocol !== 'https:' && !['localhost','127.0.0.1','[::1]'].includes(api.hostname)) throw Error('HTTPS required outside localhost');
   async function request(path,{body,method=body===undefined?'GET':'POST',key,version,signal}={}) {
     const target=new URL(path,api);
     if(target.origin!==api.origin||!target.pathname.startsWith(api.pathname))throw Error('Untrusted path');
-    const headers={Authorization:'Bearer '+await tokenProvider()};
+    const publicAuth=method==='POST' && ['auth/login','auth/enrollment/start','auth/enrollment/complete']
+      .some(route => target.pathname===api.pathname+route);
+    const headers=publicAuth ? {} : {Authorization:'Bearer '+await tokenProvider()};
     if(method!=='GET'){
-      if(!key)throw Error('Pass a stable request UUID');
-      headers['Idempotency-Key']=key;
+      if(!publicAuth){
+        if(!key)throw Error('Pass a stable request UUID');
+        headers['Idempotency-Key']=key;
+      }
       headers['Content-Type']='application/json';
     }
     if(version!==undefined)headers['If-Match']='"'+version+'"';

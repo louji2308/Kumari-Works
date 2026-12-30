@@ -6,7 +6,6 @@ import secrets
 import subprocess
 import sys
 from threading import Thread
-from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import sync_playwright
 
@@ -20,9 +19,9 @@ import workflow_browser
 def run(exe, env, api_process):
     password = secrets.token_urlsafe(24)
     username = 'browser.test'
-    uri = subprocess.check_output([exe, 'enroll', 'pd', username], input=password + '\n',
+    setup = subprocess.check_output([exe, 'enroll', 'pd', username], input=password + '\n',
                                   text=True, stderr=subprocess.DEVNULL, env=env)
-    secret = parse_qs(urlsplit(uri).query)['secret'][0]
+    secret = json.loads(setup)['setupKey']
     tokens = json.loads(Path(env['KW_KEYS']).read_text(encoding='utf-8'))
     api = env['KW_URL']
     with ThreadingHTTPServer(('127.0.0.1', 5173), Handler) as server, sync_playwright() as playwright:

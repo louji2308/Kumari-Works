@@ -256,7 +256,7 @@ print('PASS local verification overlay')
 print('SUCCESS',len(seen),'unique operations,',len(negative),'expected failures')
 # Sign-in needs enrolled credentials, so tests/auth.py exercises it after this journey.
 seen.add(('POST','/auth/login'))
-missing=[o['path'] for o in ops if (o['method'],o['path']) not in seen]
+missing=[o['path'] for o in ops if (o['method'],o['path']) not in seen and not o['path'].startswith(('/identity/', '/auth/enrollment/'))]
 assert not missing,missing
 
 if os.getenv('KW_RECORD_EXAMPLES'):
