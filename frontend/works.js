@@ -103,9 +103,10 @@ export async function overview(ctx) {
     [t('Outstanding','செலுத்த வேண்டியது'),money(data.outstandingPaise),`${data.pendingClaims} ${t('open claims','நிலுவைப் பட்டியல்கள்')}`,ctx.can('finance')?'finance':'claims'],
     [t('Delayed works','தாமதமான பணிகள்'),data.delayedWorks,t(`${data.overdueClaims} overdue claims · ${data.overdueTasks} tasks`,`${data.overdueClaims} பட்டியல்கள் · ${data.overdueTasks} பணிகள்`),'tasks','overdue']
   ]
+  const sourceNames = {register:['Works register','பணிப் பதிவேடு']}
   return `<div class="between small muted"><div class="row">${data.sources.map(s =>
-    `${esc(s.source)} ${status(ctx,s.state)}`).join('')}</div>${t('As of','நேரம்')} ${date(data.asOf)} IST</div>
-    ${flagged.length ? `<div class="warning">${t(`${flagged.length} ${flagged.length === 1 ? 'work has' : 'works have'} incomplete or outdated data.`,`${flagged.length} பணிகளின் தரவைச் சரிபார்க்கவும்.`)} ${link('works','flagged',t('Review','பார்க்க'),'text-link')}</div>` : ''}
+    `${sourceNames[s.source] ? t(...sourceNames[s.source]) : esc(s.source)} ${status(ctx,s.state)}`).join('')}</div>${t('As of','நேரம்')} ${date(data.asOf)} IST</div>
+    ${flagged.length ? `<div class="warning">${t(`${flagged.length} ${flagged.length === 1 ? 'work has' : 'works have'} incomplete or outdated data.`,`${flagged.length} பணிகளின் தரவைச் சரிபார்க்கவும்.`)} ${link('works','flagged',t('Review','மதிப்பாய்வு செய்க'),'text-link')}</div>` : ''}
     <div class="metrics">${metrics.map(([title,value,caption,route,id]) =>
       `<a class="panel stat" href="#${route}${id?'/'+id:''}"><span>${title}</span><strong>${value}</strong><small>${caption}</small></a>`).join('')}</div>
     ${data.provisionalWorks?`<div class="warning">${t('Provisional','தற்காலிகம்')} · ${data.provisionalWorks} · ${money(data.provisionalUnbilledPaise)}</div>`:''}

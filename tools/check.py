@@ -21,9 +21,10 @@ for name in ('tasks','extensions','settings'):
     if name=='tasks':
         for t in data['tasks']:
             check((root/t['args'][0]).is_file(),t['label'])
-check(dev.public_file('/') == root/'frontend/index.html','dashboard route')
-for asset in ('app.css', 'app.js', 'works.js', 'workflow.js', 'district.js', 'imports.js',
-              'identity.js', 'images/tamil-nadu-emblem.png', 'images/kanniyakumari-sunrise.webp'):
+check(dev.public_file('/') == root/'frontend/index.html','officer app route')
+check(dev.public_file('/admin.html') == root/'frontend/admin.html','administration page route')
+for asset in ('app.css', 'app.js', 'admin.js', 'works.js', 'workflow.js', 'district.js', 'imports.js',
+              'identity.js', 'ui.js', 'datasources.js', 'images/tamil-nadu-emblem.png', 'images/kanniyakumari-sunrise.webp'):
     check(dev.public_file('/'+asset) == root/'frontend'/asset, 'missing web asset '+asset)
 check(dev.public_file('/integration/client.mjs') == root/'backend/integration/client.mjs','client alias')
 for path in ('/../backend/.env','/.env','/backend/go.mod','/%2e%2e/backend/compose.yaml','/AGENTS.md'):

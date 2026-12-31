@@ -3,10 +3,10 @@ info:
   title: Kumari Works · proposed district API
   version: 0.1.0
   description: Design only. No TNRD endpoints. Cookie session via same-origin gateway.
-    All writes require CSRF and idempotency headers. x-mode operational means delegated
-    authority or isolated testing. Only synchronous authority writes are exposed in
-    this profile. Test paths absent outside test. Monetary fields in INR paise. Timestamps
-    RFC 3339. See README.
+    All writes require CSRF and idempotency headers. x-mode all is mounted in test and
+    pilot. x-mode test is limited to synthetic /test paths and is absent outside test.
+    Only synchronous authority writes are exposed in this profile. Monetary fields in
+    INR paise. Timestamps RFC 3339. See README.
 servers:
 - url: /api/v1
 security:
@@ -1057,7 +1057,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: measure
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -1133,7 +1133,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: check
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -1328,7 +1328,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: prepare
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -1516,7 +1516,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: prepare
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -1592,7 +1592,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: prepare
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -1668,7 +1668,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: prepare
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -1744,7 +1744,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: approve
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -1820,7 +1820,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: approve
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -2085,7 +2085,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: act
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -2161,7 +2161,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: receive
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -2237,7 +2237,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: inspect
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -2313,7 +2313,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: scrutinise
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -2389,7 +2389,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: scrutinise
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -2465,7 +2465,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: act
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -2541,7 +2541,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: act
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -2617,7 +2617,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: assign
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -2693,7 +2693,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: check
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -3575,7 +3575,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: evidence
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -3702,7 +3702,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: qc
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -4149,7 +4149,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: reconcile
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -4225,7 +4225,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: approve
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -4411,7 +4411,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: plan
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:

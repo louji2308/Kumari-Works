@@ -25,7 +25,7 @@ func gross(amount decimal.Decimal, rate int) int {
 	input(x.Equal(x.Truncate(0)) && x.LessThanOrEqual(decimal.NewFromInt(9007199254740991)), "Amount needs review for precision or range")
 	return int(x.IntPart())
 }
-func parseRegister(raw []byte) []M {
+func parseRegister(raw []byte, profile *importProfile) []M {
 	format := formatOf(raw)
 	table := readRows(raw, format)
 	records := make([]M, 0, len(table))
@@ -36,7 +36,7 @@ func parseRegister(raw []byte) []M {
 	}
 	for i, row := range table {
 		atRow(i+offset, func() {
-			x := canonical(row)
+			x := canonical(profile.mapping().apply(row))
 			code := get(x, "code")
 			input(!seen[code], "Duplicate work code")
 			seen[code] = true
@@ -62,29 +62,13 @@ func atRow(line int, validate func()) {
 }
 func (a *App) load(ctx context.Context) ([]byte, error) {
 	if strings.HasPrefix(a.Source, "postgres://") || strings.HasPrefix(a.Source, "postgresql://") {
-		return a.databaseSnapshot(ctx)
+		return a.databaseSnapshot(ctx, a.Source)
 	}
 	if a.Source != "" {
 		if !strings.HasPrefix(a.Source, "https://") && !(a.Mode == "test" && strings.HasPrefix(a.Source, "http://127.0.0.1:")) {
 			return nil, fmt.Errorf("source requires https")
 		}
-		r, e := http.NewRequestWithContext(ctx, "GET", a.Source, nil)
-		if e != nil {
-			return nil, e
-		}
-		if token := os.Getenv("KW_SOURCE_TOKEN"); token != "" {
-			r.Header.Set("Authorization", "Bearer "+token)
-		}
-		cl := http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		res, e := cl.Do(r)
-		if e != nil {
-			return nil, e
-		}
-		defer res.Body.Close()
-		if res.StatusCode != 200 {
-			return nil, fmt.Errorf("source returned %d", res.StatusCode)
-		}
-		return io.ReadAll(io.LimitReader(res.Body, 8388609))
+		return a.httpsSnapshot(ctx, a.Source)
 	}
 	file, err := os.Open(a.SourceFile)
 	if err != nil {
@@ -95,6 +79,28 @@ func (a *App) load(ctx context.Context) ([]byte, error) {
 }
 
 // scopeFingerprint is what a local verification is bound to. A revision that leaves these fields unchanged keeps the checks valid.
+// httpsSnapshot fetches one configured feed. Redirects are refused, the bearer token comes from service
+// configuration, and the body is capped at 8 MiB. Errors may contain the address, so callers record codes only.
+func (a *App) httpsSnapshot(ctx context.Context, endpoint string) ([]byte, error) {
+	r, e := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
+	if e != nil {
+		return nil, e
+	}
+	if token := os.Getenv("KW_SOURCE_TOKEN"); token != "" {
+		r.Header.Set("Authorization", "Bearer "+token)
+	}
+	cl := http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, e := cl.Do(r)
+	if e != nil {
+		return nil, e
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		return nil, fmt.Errorf("source returned %d", res.StatusCode)
+	}
+	return io.ReadAll(io.LimitReader(res.Body, 8388609))
+}
+
 func scopeFingerprint(x M) string {
 	return hash(bytesOf([]any{x["code"], x["block"], x["scheme"], x["agreement"], x["unit"], x["capQty"], x["basis"]}))
 }
@@ -133,20 +139,20 @@ func (q *req) requireAuthoritative() {
 	require(q.str("select status from sources where code='register'") == "current", "Source revalidation required before this step")
 }
 func (q *req) sourceID() string { return q.str("select id::text from sources where code='register'") }
-func (q *req) apply(raw []byte, artifact string) M {
-	data := parseRegister(raw)
+func (q *req) apply(raw []byte, artifact string, profile *importProfile) M {
+	data := parseRegister(raw, profile)
 	source := q.sourceID()
 	var original []byte
 	if artifact == "" {
 		original = raw
 	}
-	batch := q.str(`insert into batches(source_id,artifact_id,checksum,state,summary,raw_snapshot)
- values($1,nullif($2,'')::uuid,$3,'committed',$4,$5)
+	batch := q.str(`insert into batches(source_id,artifact_id,checksum,state,summary,raw_snapshot,mapping_id)
+ values($1,nullif($2,'')::uuid,$3,'committed',$4,$5,nullif($6,'')::uuid)
  on conflict(source_id,checksum) do update set
  state='committed',
  summary=coalesce(batches.summary,excluded.summary)
  where batches.state='committed' or (batches.state='preview' and batches.artifact_id=excluded.artifact_id)
- returning id::text`, source, artifact, hash(raw), M{"rows": len(data)}, original)
+ returning id::text`, source, artifact, hash(raw), M{"rows": len(data)}, original, q.profileID(profile))
 	// Any state other than current, including degraded and conflict, is re-evaluated once a valid snapshot is applied.
 	recovering := q.str("select status from sources where code='register'") != "current"
 	q.exec("update sources set status='current',last_error_code=null,degraded_since=null where code='register'")
@@ -344,23 +350,26 @@ func (q *req) evaluate(w string) M {
 }
 func (q *req) sourceCommand() any {
 	if q.path == "/test/batch" {
-		return q.apply([]byte(get(q.body, "csv")), "")
+		return q.apply([]byte(get(q.body, "csv")), "", nil)
 	}
 	if q.path == "/sources/{sourceId}/sync" {
 		input(q.id == q.sourceID(), "Unknown source")
+		// Without a configured feed a pull could only fail, and that failure would mark the register degraded.
+		require(q.Source != "" || q.SourceFile != "", "No automated source is configured. Upload a reviewed file instead.")
 		return q.job("sync", nil)
 	}
 	if q.path == "/imports" {
 		return q.stageImport()
 	}
-	m := q.one("select jsonb_build_object('version',version,'checksum',checksum,'artifact',artifact_id,'state',state,'creator',summary->>'creator') from batches where id=$1 and kw.is_district()", q.id)
+	m := q.one("select jsonb_build_object('version',version,'checksum',checksum,'artifact',artifact_id,'state',state,'creator',summary->>'creator','mapping',mapping_id) from batches where id=$1 and kw.is_district()", q.id)
 	q.lock(m)
 	require(m["state"] == "preview" && q.body["checksum"] == m["checksum"] && m["creator"] != q.user, "Different publisher and matching checksum required")
 	id := get(m, "artifact")
 	var buf []byte
 	check(q.scan("select content from artifacts where id=$1 and state='clean'", id).Scan(&buf))
 	require(hash(buf) == m["checksum"], "Artifact checksum has changed")
-	q.apply(buf, id)
+	// Publish exactly what was reviewed: the same bytes read with the same profile, even if it was retired since.
+	q.apply(buf, id, q.batchProfile(get(m, "mapping")))
 	q.exec("update batches set version=version+1 where id=$1", q.id)
 	return q.job("publish", []string{q.id})
 }

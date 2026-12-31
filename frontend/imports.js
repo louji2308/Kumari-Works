@@ -91,7 +91,7 @@ function conflictItem(ctx, conflict) {
     <div class="between">${link('work', conflict.workId, ref?.externalKey || conflict.workId)}
       <strong>${esc(label(conflict.kind))}</strong></div>
     <p>${esc(conflict.reason)}</p>
-    ${can('publish') && me.mode === 'test' ? `<div class="stack">
+    ${can('publish') ? `<div class="stack">
       ${action(t('Review correction', 'திருத்தத்தைச் சரிபார்'), load, 'button secondary')}
       <output class="small muted"></output>
       <div class="correction" hidden>

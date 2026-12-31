@@ -38,11 +38,11 @@ func TestRejectSnapshot(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if len(parseRegister(raw)) != 8 {
+	if len(parseRegister(raw, nil)) != 8 {
 		t.Fatal("fixture")
 	}
 	for _, s := range []string{strings.Replace(string(raw), "KW-002", "KW-001", 1), strings.Replace(string(raw), ",800,500,", ",400,500,", 1), strings.Replace(string(raw), ",10000,", ",10001,", 1), "wrong,columns\n1,2"} {
-		expectsIssue(t, func() { parseRegister([]byte(s)) })
+		expectsIssue(t, func() { parseRegister([]byte(s), nil) })
 	}
 }
 
@@ -55,7 +55,7 @@ func expectsDetail(t *testing.T, raw []byte, want string) {
 			t.Fatalf("got %v, want detail %q", r, want)
 		}
 	}()
-	parseRegister(raw)
+	parseRegister(raw, nil)
 }
 func TestRejectedRowIsNamed(t *testing.T) {
 	raw, e := os.ReadFile("../../examples/works.csv")
@@ -94,13 +94,22 @@ func TestRouteProfiles(t *testing.T) {
 	for _, mode := range []string{"test", "pilot"} {
 		a := &App{Mode: mode}
 		handler := a.Handler()
-		for _, path := range []string{"test/clock", "test/events", "test/batch", "claims", "claims/123/approve", "measurements", "rules"} {
+		// Synthetic commands exist only in test. Officer writes, including connector administration, are mounted in both modes.
+		for _, path := range []string{"test/clock", "test/events", "test/batch"} {
 			r := httptest.NewRequest(http.MethodPost, "/api/v1/"+path, nil)
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, r)
 			// Dummy calls lack valid input. Route availability is the property under test.
 			hidden := w.Code == 404 || w.Code == 405
 			if hidden != (mode == "pilot") || (!hidden && w.Code != 422) {
+				t.Fatalf("%s %s got %d", mode, path, w.Code)
+			}
+		}
+		for _, path := range []string{"claims", "claims/123/approve", "measurements", "rules", "assignments", "calendars", "connectors"} {
+			r := httptest.NewRequest(http.MethodPost, "/api/v1/"+path, nil)
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r)
+			if w.Code != 422 {
 				t.Fatalf("%s %s got %d", mode, path, w.Code)
 			}
 		}

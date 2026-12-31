@@ -14,27 +14,27 @@ GET,/works/{workId}/evidence,Read evidence for this work,all,read,200,False,getW
 GET,/works/{workId}/history,Read history for this work,all,read,200,False,getWorksWorkidHistory
 POST,/works/{workId}/evaluations,Recompute from current source versions,all,evaluate,202,False,postWorksWorkidEvaluations
 POST,/eligibility/preview,Evaluate the current imported inputs,all,evaluate,200,False,postEligibilityPreview
-POST,/measurements,Submit an observed measurement for independent checking,operational,measure,201,False,postMeasurements
-POST,/measurements/{measurementId}/check,Verify or reject a specific measurement,operational,check,200,True,postMeasurementsMeasurementidCheck
+POST,/measurements,Submit an observed measurement for independent checking,all,measure,201,False,postMeasurements
+POST,/measurements/{measurementId}/check,Verify or reject a specific measurement,all,check,200,True,postMeasurementsMeasurementidCheck
 GET,/claims,Filter claims across works,all,read,200,False,getClaims
-POST,/claims,Atomically validate current decisions and reserve lots,operational,prepare,201,False,postClaims
+POST,/claims,Atomically validate current decisions and reserve lots,all,prepare,201,False,postClaims
 GET,/claims/{claimId},Read current claim revision and coverage,all,read,200,False,getClaimsClaimid
 GET,/claims/{claimId}/history,Trace bill revisions and custody,all,read,200,False,getClaimsClaimidHistory
-POST,/claims/{claimId}/submit,Submit reserved revision,operational,prepare,200,True,postClaimsClaimidSubmit
-POST,/claims/{claimId}/revise,Correct a returned claim with the same scope and payee,operational,prepare,200,True,postClaimsClaimidRevise
-POST,/claims/{claimId}/cancel,Cancel with confirmed authority and release held scope,operational,prepare,200,True,postClaimsClaimidCancel
-POST,/claims/{claimId}/reject,Record final rejection and release unused lots,operational,approve,200,True,postClaimsClaimidReject
-POST,/claims/{claimId}/approve,Confirm approval and convert reservations once,operational,approve,200,True,postClaimsClaimidApprove
+POST,/claims/{claimId}/submit,Submit reserved revision,all,prepare,200,True,postClaimsClaimidSubmit
+POST,/claims/{claimId}/revise,Correct a returned claim with the same scope and payee,all,prepare,200,True,postClaimsClaimidRevise
+POST,/claims/{claimId}/cancel,Cancel with confirmed authority and release held scope,all,prepare,200,True,postClaimsClaimidCancel
+POST,/claims/{claimId}/reject,Record final rejection and release unused lots,all,approve,200,True,postClaimsClaimidReject
+POST,/claims/{claimId}/approve,Confirm approval and convert reservations once,all,approve,200,True,postClaimsClaimidApprove
 GET,/tasks,"Officer queue by owner, status, age or stage",all,read,200,False,getTasks
 GET,/tasks/{taskId},"Read stage ownership, time and prerequisites",all,read,200,False,getTasksTaskid
-POST,/tasks/{taskId}/dispatch,Send to a permitted destination,operational,act,200,True,postTasksTaskidDispatch
-POST,/tasks/{taskId}/acknowledge,Record actual receipt,operational,receive,200,True,postTasksTaskidAcknowledge
-POST,/tasks/{taskId}/inspect,Record test inspection and decision,operational,inspect,200,True,postTasksTaskidInspect
-POST,/tasks/{taskId}/scrutinise,Record successful scrutiny of current revision,operational,scrutinise,200,True,postTasksTaskidScrutinise
-POST,/tasks/{taskId}/return,Return combined item defects,operational,scrutinise,200,True,postTasksTaskidReturn
-POST,/tasks/{taskId}/hold,Record a reviewable hold,operational,act,200,True,postTasksTaskidHold
-POST,/tasks/{taskId}/resume,End hold without resetting age,operational,act,200,True,postTasksTaskidResume
-POST,/tasks/{taskId}/transfer,Transfer a task to an active same-role identity,operational,assign,200,True,postTasksTaskidTransfer
+POST,/tasks/{taskId}/dispatch,Send to a permitted destination,all,act,200,True,postTasksTaskidDispatch
+POST,/tasks/{taskId}/acknowledge,Record actual receipt,all,receive,200,True,postTasksTaskidAcknowledge
+POST,/tasks/{taskId}/inspect,Record inspection and decision,all,inspect,200,True,postTasksTaskidInspect
+POST,/tasks/{taskId}/scrutinise,Record successful scrutiny of current revision,all,scrutinise,200,True,postTasksTaskidScrutinise
+POST,/tasks/{taskId}/return,Return combined item defects,all,scrutinise,200,True,postTasksTaskidReturn
+POST,/tasks/{taskId}/hold,Record a reviewable hold,all,act,200,True,postTasksTaskidHold
+POST,/tasks/{taskId}/resume,End hold without resetting age,all,act,200,True,postTasksTaskidResume
+POST,/tasks/{taskId}/transfer,Transfer a task to an active same-role identity,all,assign,200,True,postTasksTaskidTransfer
 POST,/tasks/{taskId}/notes,Add internal note,all,act,200,True,postTasksTaskidNotes
 POST,/tasks/{taskId}/reminders,Queue scoped reminder,all,notify,202,True,postTasksTaskidReminders
 POST,/tasks/{taskId}/escalations,Refer for supervisory review,all,refer,202,True,postTasksTaskidEscalations
@@ -48,19 +48,19 @@ PUT,/artifacts/{artifactId}/content,Upload reserved bytes and queue validation,a
 GET,/artifacts/{artifactId}/content,Read authorised content,all,download,200,False,getArtifactsArtifactidContent
 GET,/artifacts/{artifactId},Read local upload state and byte count,all,upload,200,False,getArtifactsArtifactid
 POST,/artifacts/{artifactId}/download,Return an authenticated content path,all,download,200,False,postArtifactsArtifactidDownload
-POST,/evidence,Bind a format-checked artifact to a work,operational,evidence,201,False,postEvidence
+POST,/evidence,Bind a format-checked artifact to a work,all,evidence,201,False,postEvidence
 GET,/evidence/{evidenceId},Inspect one evidence version,all,read,200,False,getEvidenceEvidenceid
-POST,/evidence/{evidenceId}/review,Accept or reject one work-specific report,operational,qc,200,True,postEvidenceEvidenceidReview
+POST,/evidence/{evidenceId}/review,Accept or reject one work-specific report,all,qc,200,True,postEvidenceEvidenceidReview
 POST,/evidence/requests,Group requests while retaining independent checks,all,notify,202,False,postEvidenceRequests
 GET,/payments,List authorised vendor balances,all,finance,200,False,getPayments
 GET,/claims/{claimId}/settlement,"Read net, matched, reversed and excess amounts",all,finance,200,False,getClaimsClaimidSettlement
 GET,/claims/{claimId}/receipt,Produce a masked as-of statement,all,finance,200,False,getClaimsClaimidReceipt
 GET,/claims/{claimId}/transactions,List linked payment events,all,finance,200,False,getClaimsClaimidTransactions
 GET,/payments/unmatched,Accounts suspense queue,all,reconcile,200,False,getPaymentsUnmatched
-POST,/payments/{settlementId}/matches,Allocate a test event with evidence,operational,reconcile,200,True,postPaymentsSettlementidMatches
+POST,/payments/{settlementId}/matches,Allocate a payment event with evidence,all,reconcile,200,True,postPaymentsSettlementidMatches
 POST,/visits/preview,Solve without completing inspections,all,plan,200,False,postVisitsPreview
 GET,/visits/{planId},Read plan and skipped reasons,all,plan,200,False,getVisitsPlanid
-POST,/visits/{planId}/publish,Recheck and record a feasible plan in test mode,operational,plan,202,True,postVisitsPlanidPublish
+POST,/visits/{planId}/publish,Recheck and record a feasible plan,all,plan,202,True,postVisitsPlanidPublish
 POST,/interventions/preview,Compare current and hypothetical blocker resolution,all,plan,200,False,postInterventionsPreview
 GET,/interventions/{impactId},Retrieve projected impact and remaining blockers,all,plan,200,False,getInterventionsImpactid
 GET,/sources,View source health,all,source_read,200,False,getSources
@@ -72,18 +72,18 @@ GET,/imports/{importId}/issues,List stored issues for a staged batch,all,source_
 POST,/imports/{importId}/commit,Publish validated batch once,all,publish,202,True,postImportsImportidCommit
 GET,/conflicts,Review disputed records,all,source_read,200,False,getConflicts
 GET,/conflicts/{conflictId},Read competing source versions,all,source_read,200,False,getConflictsConflictid
-POST,/conflicts/{conflictId}/resolve,Record scoped field decision without rewriting source,operational,publish,200,True,postConflictsConflictidResolve
+POST,/conflicts/{conflictId}/resolve,Record scoped field decision without rewriting source,all,publish,200,True,postConflictsConflictidResolve
 GET,/rules,List versioned rules,all,admin_read,200,False,getRules
-POST,/rules,Draft a version linked to a clause,operational,policy,201,False,postRules
+POST,/rules,Draft a version linked to a clause,all,policy,201,False,postRules
 GET,/rules/{id},Read current Rule version,all,admin_read,200,False,getRulesId
 GET,/assignments,List versioned assignments,all,admin_read,200,False,getAssignments
-POST,/assignments,Record a test acting order for an existing role,operational,delegate,201,False,postAssignments
+POST,/assignments,Record an acting order for an existing role,all,delegate,201,False,postAssignments
 GET,/assignments/{id},Read current Assignment version,all,admin_read,200,False,getAssignmentsId
 GET,/calendars,List versioned calendars,all,admin_read,200,False,getCalendars
-POST,/calendars,Create a test working calendar,operational,policy_review,201,False,postCalendars
+POST,/calendars,Create a working calendar,all,policy_review,201,False,postCalendars
 GET,/calendars/{id},Read current Calendar version,all,admin_read,200,False,getCalendarsId
-POST,/rules/{id}/review,Independently review and publish or reject,operational,policy_review,200,True,postRulesIdReview
-POST,/assignments/{id}/revoke,Revoke an unused acting assignment,operational,delegate,200,True,postAssignmentsIdRevoke
+POST,/rules/{id}/review,Independently review and publish or reject,all,policy_review,200,True,postRulesIdReview
+POST,/assignments/{id}/revoke,Revoke an unused acting assignment,all,delegate,200,True,postAssignmentsIdRevoke
 GET,/audit,"Read event summaries filtered by work, claim, officer and time",all,audit,200,False,getAudit
 POST,/exports,Create a district CSV,all,export,202,False,postExports
 GET,/jobs/{jobId},Poll authorised job and result IDs,all,read,200,False,getJobsJobid
@@ -103,3 +103,10 @@ POST,/identity/officers,Provision an officer account pending enrollment.,all,ide
 POST,/identity/officers/{officerId}/access,Change approved role or jurisdiction and revoke sessions.,all,identity_admin,200,True,postIdentityOfficersOfficeridAccess
 POST,/identity/officers/{officerId}/status,Suspend an officer or restore the account to pending enrollment.,all,identity_admin,200,True,postIdentityOfficersOfficeridStatus
 POST,/identity/officers/{officerId}/invite,Issue an initial or recovery invitation. The code is returned once and is never cached.,all,identity_admin,200,True,postIdentityOfficersOfficeridInvite
+GET,/mappings,List input profiles and their review state,all,source_read,200,False,getMappings
+POST,/mappings,Save a draft input profile for independent review,all,ingest,201,False,postMappings
+POST,/mappings/{mappingId}/review,Publish or reject a draft input profile,all,publish,200,True,postMappingsMappingidReview
+GET,/connectors,List scheduled connectors and their last run,all,source_read,200,False,getConnectors
+POST,/connectors,Create a scheduled connector for the register feed,all,publish,201,False,postConnectors
+POST,/connectors/{connectorId}/update,"Change endpoint, input profile, interval or enabled state",all,publish,200,True,postConnectorsConnectoridUpdate
+POST,/connectors/{connectorId}/run,Run this connector at the next worker pass,all,ingest,202,False,postConnectorsConnectoridRun

@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 from dev import public_file
 
 ORIGIN = "https://127.0.0.1:18443"
+ADMIN = ORIGIN + "/admin.html"
 
 
 def start_api(exe, env):
@@ -86,8 +87,9 @@ def proxy(api):
     return PilotEdge
 
 
-def enroll(page, invitation, password):
-    page.goto(ORIGIN)
+def enroll(page, invitation, password, origin=None):
+    target = origin or ORIGIN
+    page.goto(target)
     expect(page.locator("#liveOrigin")).to_have_count(0)
     expect(page.locator("#useToken")).to_have_count(0)
     page.get_by_role("button", name="Set up account").click()
@@ -103,8 +105,17 @@ def enroll(page, invitation, password):
     page.get_by_role("button", name="Activate account").click()
     expect(page.locator("#login")).to_be_visible()
     expect(image).to_have_count(0)
-    assert page.url.rstrip("/") == ORIGIN
+    assert page.url.rstrip("/") == target
     return key
+
+
+def open_menu(page):
+    """Officer pages keep sign out and refresh in the menu sheet; admin pages have them in the desktop header."""
+    menu = page.locator("#menuOpen")
+    expect(menu).to_be_visible(timeout=20000)
+    expect(page.locator("#page")).not_to_have_attribute("aria-busy", "true")
+    menu.click()
+    expect(page.locator("#menuSheet")).to_have_attribute("open", "")
 
 
 def login(page, username, password, key):
@@ -166,7 +177,7 @@ def run(exe, env, tmp):
                 admin = browser.new_context(ignore_https_errors=True).new_page()
                 officer = browser.new_context(ignore_https_errors=True, viewport={"width": 390, "height": 844},
                                                is_mobile=True, has_touch=True).new_page()
-                admin_key = enroll(admin, admin_invite, admin_password)
+                admin_key = enroll(admin, admin_invite, admin_password, ADMIN)
                 login(admin, admin_user, admin_password, admin_key)
                 expect(admin.get_by_role("heading", name="Officer accounts")).to_be_visible()
                 expect(admin.get_by_role("link", name="Payments")).to_have_count(0)
@@ -182,7 +193,9 @@ def run(exe, env, tmp):
                 first_invite = invite(account, "Issue enrollment invitation")
                 officer_key = enroll(officer, first_invite, first_password)
                 login(officer, officer_user, first_password, officer_key)
+                open_menu(officer)
                 expect(officer.get_by_role("button", name="Sign out")).to_be_visible()
+                officer.keyboard.press("Escape")
                 expect(officer.get_by_role("link", name="Officer accounts")).to_have_count(0)
                 assert officer.evaluate("document.documentElement.scrollWidth === innerWidth")
                 admin.locator("#reload").click()
@@ -191,23 +204,30 @@ def run(exe, env, tmp):
                 # Credentials, roles and live sessions survive an API restart.
                 stop_api(api)
                 api = start_api(exe, env)
+                open_menu(officer)
                 officer.locator("#reload").click()
+                open_menu(officer)
                 expect(officer.get_by_role("button", name="Sign out")).to_be_visible()
+                officer.keyboard.press("Escape")
                 expect(officer.locator("#page")).not_to_have_attribute("aria-busy", "true")
                 expect(officer.locator("#warning")).to_be_hidden()
                 account.locator(":scope > summary").click()
                 recovery_invite = invite(account, "Issue recovery invitation")
+                open_menu(officer)
                 officer.locator("#reload").click()
                 expect(officer.locator("#login")).to_be_visible()
                 second_key = enroll(officer, recovery_invite, new_password)
                 assert second_key != officer_key
                 login(officer, officer_user, new_password, second_key)
+                open_menu(officer)
                 expect(officer.get_by_role("button", name="Sign out")).to_be_visible()
+                officer.keyboard.press("Escape")
                 admin.locator("#reload").click()
                 expect(account).to_contain_text("Active")
                 account.locator(":scope > summary").click()
                 mutate(account, "Suspend account")
                 expect(account).to_contain_text("Suspended")
+                open_menu(officer)
                 officer.locator("#reload").click()
                 expect(officer.locator("#login")).to_be_visible()
                 admin.reload()

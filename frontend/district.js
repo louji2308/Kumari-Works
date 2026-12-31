@@ -221,7 +221,7 @@ async function planResult(ctx, kind, id, name) {
       ${result.remaining.map(item => `<div class="warning">${esc(item.reason)}</div>`).join('')}${expires}`);
   }
   const published = result.version > 1;
-  const publish = !published && result.solverStatus === 'feasible' && !result.hypothetical && ctx.test;
+  const publish = !published && result.solverStatus === 'feasible' && !result.hypothetical;
   return back + panel(published ? t('Visit plan published', 'ஆய்வுத் திட்டம் வெளியிடப்பட்டது') : t('Visit preview', 'ஆய்வு முன்னோட்டம்'),
     result.visits.map(visit => `<div class="between">
       ${link('work', visit.workId, name(visit.workId))}
@@ -304,12 +304,12 @@ async function admin(ctx) {
 }
 
 async function assignments(ctx) {
-  const { all, catalog, can, check, date, empty, esc, form, input, money, panel, refresh, select, t, test, write } = ctx;
+  const { all, catalog, can, check, date, empty, esc, form, input, money, panel, refresh, select, t, write } = ctx;
   const duties = await all('assignments');
   const people = new Map(catalog.assignments.map(item => [item.id, item.displayName]));
   const blocks = new Map(catalog.blocks.map(item => [item.id, item.code]));
   const name = duty => `${people.get(duty.id) || short(duty.officerId)} · ${duty.role.toUpperCase()}`;
-  const manage = test && can('delegate');
+  const manage = can('delegate');
   const rows = duties.map(duty => {
     const scope = [...duty.schemes, ...duty.blockIds.map(id => blocks.get(id) || id)];
     const revoke = manage && duty.acting && !duty.revoked ? form(input('note', t('Reason for revocation', 'ரத்து செய்வதற்கான காரணம்')),
@@ -351,14 +351,14 @@ async function assignments(ctx) {
 }
 
 async function calendars(ctx) {
-  const { all, can, check, empty, esc, form, input, panel, refresh, t, test, write } = ctx;
+  const { all, can, check, empty, esc, form, input, panel, refresh, t, write } = ctx;
   const items = await all('calendars');
   const days = t('Mon Tue Wed Thu Fri Sat Sun', 'திங்கள் செவ்வாய் புதன் வியாழன் வெள்ளி சனி ஞாயிறு').split(' ');
   const list = panel(t('Working hours · IST', 'வேலை நேரம் · IST'), items.map(item =>
     `<div><strong>${esc(item.name)} · ${esc(item.orderRef)}</strong>
       <p>${esc(item.opens)} – ${esc(item.closes)} · ${item.weekdays.map(day => days[day - 1]).join(', ')}</p>
       ${item.holidays.length ? esc(item.holidays.join(', ')) : ''}</div>`).join('') || empty);
-  if (!test || !can('policy_review')) return list;
+  if (!can('policy_review')) return list;
   const create = form(
     input('name', t('Calendar name', 'நாட்காட்டியின் பெயர்')) +
     input('orderRef', t('Order reference', 'ஆணை எண்')) +
@@ -385,7 +385,7 @@ async function rules(ctx) {
     const choices = rule.status === 'draft'
       ? [['publish', t('Publish', 'வெளியிடு')], ['reject', t('Reject', 'நிராகரி')]]
       : rule.status === 'published' ? [['retire', t('Retire', 'முடிவுக்கு கொண்டு வா')]] : [];
-    const review = test && can('policy_review') && choices.length ? form(
+    const review = can('policy_review') && choices.length ? form(
       select('decision', t('Decision', 'முடிவு'), choices) + input('reason', t('Reason', 'காரணம்')) +
       input('testRunRef', t('Test reference', 'சோதனை குறிப்பு')), async data => {
         await write(`rules/${rule.id}/review`, Object.fromEntries(data), rule.version);

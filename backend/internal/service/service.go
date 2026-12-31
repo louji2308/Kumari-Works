@@ -28,9 +28,13 @@ type App struct {
 	Mode       string
 	Source     string
 	SourceFile string
-	Cors       string
-	Secret     []byte // KW_SECRET_KEY: seals TOTP secrets. Sign-in is refused when absent.
-	hashSlots  chan struct{}
+	// SourceDir is the watched folder for file_drop connectors. SourceDatabase is the URI for postgres_view
+	// connectors. Both come from service configuration only.
+	SourceDir      string
+	SourceDatabase string
+	Cors           string
+	Secret         []byte // KW_SECRET_KEY: seals TOTP secrets. Sign-in is refused when absent.
+	hashSlots      chan struct{}
 }
 type req struct {
 	*App
@@ -465,5 +469,5 @@ func Open(ctx context.Context) (*App, error) {
 		db.Close()
 		return nil, errors.New("pilot requires KW_SECRET_KEY")
 	}
-	return &App{DB: db, Mode: mode, Source: os.Getenv("KW_SOURCE_URL"), SourceFile: os.Getenv("KW_SOURCE_FILE"), Cors: origin, Secret: secret, hashSlots: make(chan struct{}, 4)}, nil
+	return &App{DB: db, Mode: mode, Source: os.Getenv("KW_SOURCE_URL"), SourceFile: os.Getenv("KW_SOURCE_FILE"), SourceDir: os.Getenv("KW_SOURCE_DIR"), SourceDatabase: os.Getenv("KW_SOURCE_DATABASE_URL"), Cors: origin, Secret: secret, hashSlots: make(chan struct{}, 4)}, nil
 }

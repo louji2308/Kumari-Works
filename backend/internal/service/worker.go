@@ -81,6 +81,17 @@ func (a *App) Step(ctx context.Context, scheduled bool) error {
 	var raw []byte
 	var fetchErr error
 	if pending || scheduled {
+		if a.Source == "" && a.SourceFile == "" {
+			// No feed was ever configured. Nothing was attempted, so the register is not degraded.
+			if pending {
+				if e := a.atomic(ctx, func(q *req) {
+					q.exec("update jobs set state='failed',details=details||'{\"errorCode\":\"NO_SOURCE\"}'::jsonb where state='queued' and kind='sync'")
+				}); e != nil {
+					log.Print("worker could not close the sync request")
+				}
+			}
+			return errNoSource
+		}
 		raw, fetchErr = a.load(ctx)
 	}
 	if fetchErr != nil {
@@ -99,7 +110,7 @@ func (a *App) Step(ctx context.Context, scheduled bool) error {
 	err := a.atomic(ctx, func(q *req) {
 		q.clock()
 		if pending || scheduled {
-			q.apply(raw, "")
+			q.apply(raw, "", nil)
 			q.exec("update jobs set state='succeeded' where state='queued' and kind='sync'")
 		}
 		q.tick()
@@ -125,6 +136,8 @@ func (a *App) Step(ctx context.Context, scheduled bool) error {
 
 // feedErrorCode is the only feed failure detail stored or logged. URLs and response bodies stay out of the database.
 const feedErrorCode = "FEED_UNAVAILABLE"
+
+var errNoSource = errors.New("no automated source is configured")
 
 // degrade marks the register as degraded and re-evaluates every work. Eligibility is then provisional
 // while the snapshot is within the freshness limit, and suppressed after it.

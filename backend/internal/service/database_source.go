@@ -12,10 +12,10 @@ import (
 
 // A database operator maps the external schema in this fixed, read-only view.
 // Connection details are service configuration and never come from a request.
-func (a *App) databaseSnapshot(parent context.Context) ([]byte, error) {
+func (a *App) databaseSnapshot(parent context.Context, uri string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
-	endpoint, err := url.Parse(a.Source)
+	endpoint, err := url.Parse(uri)
 	if err != nil {
 		return nil, errors.New("invalid source configuration")
 	}
@@ -24,7 +24,7 @@ func (a *App) databaseSnapshot(parent context.Context) ([]byte, error) {
 		return nil, errors.New("source database requires verified TLS")
 	}
 	unavailable := errors.New("source database unavailable")
-	config, err := pgx.ParseConfig(a.Source)
+	config, err := pgx.ParseConfig(uri)
 	if err != nil {
 		return nil, unavailable
 	}

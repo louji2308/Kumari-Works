@@ -1,0 +1,33 @@
+# HTTPS edge for the local laptop pilot. Shares the API container's network namespace,
+# so the Go listener stays on 127.0.0.1:8080 and is never published directly.
+{
+	admin off
+	auto_https off
+}
+
+:8443 {
+	tls /certs/pilot.crt /certs/pilot.key
+	log {
+		# Access logs could record headers and query strings. Keep them off for the pilot.
+		output discard
+	}
+	header {
+		-Server
+		Referrer-Policy "no-referrer"
+		X-Content-Type-Options "nosniff"
+		Content-Security-Policy "default-src 'self'; connect-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"
+	}
+	@api path /api/v1/* /healthz
+	handle @api {
+		reverse_proxy 127.0.0.1:8080
+	}
+	handle /integration/client.mjs {
+		rewrite * /client.mjs
+		root * /srv/integration
+		file_server
+	}
+	handle {
+		root * /srv/site
+		file_server
+	}
+}

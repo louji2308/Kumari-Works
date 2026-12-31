@@ -33,6 +33,19 @@ CSV, JSON, XML, Excel and database snapshots go through one register parser. The
 | XML | `xml` | UTF-8 `<works>` containing `<work>` elements with one child element per field. No attributes, nested data or custom entities. |
 | Excel | `xlsx` | [One literal worksheet](../examples/works.xlsx) with headers in A1–V1. Use text for dates and codes. No formulas, macros or external links. The archive must expand to at most 24 MiB. |
 
+### Input profiles (administrator mapping)
+
+Provider exports rarely use the register headers, units or labels. An administrator maps them with an input profile, which is applied before the canonical rules and never replaces them.
+
+- **Draft and publish.** A data operator (`ingest`) saves a draft with `POST /mappings`. A different officer with `publish` reviews it with `POST /mappings/{id}/review` and quoted `If-Match`. The author cannot publish their own draft. One version per profile code is published at a time, and publishing a new version retires the previous one. Batches keep the profile they were read with, so retiring a profile never changes a batch already reviewed.
+- **Use.** `POST /imports` takes an optional `mappingId` naming a published profile. The same bytes cannot be staged under a second profile, and publication re-reads the reviewed bytes with the reviewed profile.
+- **Columns** (`columns`): register field to provider header. Headers match ignoring case, spaces and underscores, and a header can serve one field only. `ignore` lists provider columns to drop deliberately. Any other unknown column is still refused.
+- **Units** (`scale`): `percent` for progressBps and triggerBps (`35%` or `35` gives 3500), `rupees` for estimatePaise and ratePaise (`₹1,50,000.00` gives 15000000 paise). At most two decimals. Nothing else is scaled.
+- **Labels** (`values`): translate provider labels for basis, qc, checked, scopeApproved, registerComplete, unit, scheme and block. Other fields are never translated.
+- **Timestamps** (`asOf`): `rfc3339`, `unix`, or a local layout with an IANA zone: `dd/mm/yyyy hh:mm`, `dd-mm-yyyy hh:mm`, `yyyy-mm-dd hh:mm`, and the same with seconds. The value is stored with its offset.
+- **No guessing.** A mapped column that is missing from a record stays empty and is reported as missing information. A value that cannot be converted exactly is refused with its row number.
+- **Size.** CSV, JSON and XML accept up to 64 columns, so ignored columns fit. Excel reads literal cells A to V only.
+
 ### Reviewed upload
 
 In **Data sources**, sign in as `data` and choose a file. Check the preview and any issues. **Missing information** indicates a required field is absent, blank or null, including omitted trailing CSV fields. **Invalid data** covers malformed input, duplicates, invalid quantities and revision conflicts. Row numbers count records from one. Row zero identifies a file error. One issue per affected record is shown. Correct the file and stage a new batch. All publication is atomic.
@@ -45,9 +58,19 @@ For an authenticated event sender, use the same API. Reserve an import with `POS
 
 The worker trusts a configured snapshot as the upstream authority. It publishes validated snapshots directly. Use reviewed uploads for inputs needing approval. Retain the original bytes with the uploaded artifact or successful automated batch.
 
-- Set `KW_SOURCE_FILE` to a supported file. Run `kw sync` for an immediate pull or `kw worker` for periodic reads.
+- Set `KW_SOURCE_FILE` to a supported file. Run `kw sync` for an immediate pull or `kw worker` for periodic reads. With no source configured, a sync request is refused with 409 and the scheduled worker does nothing. The register is not degraded. The development compose file loads the bundled synthetic register only in its one-time initializer, so later changes come from reviewed uploads.
 - Set `KW_SOURCE_URL` to a configured HTTPS GET endpoint to override the file. The service can pass a bearer credential via `KW_SOURCE_TOKEN`. Test mode also accepts a local HTTP feed on 127.0.0.1. Run `python scripts/mock-source.py examples/works.csv` and select `http://127.0.0.1:8090/snapshot.csv` in a native test process.
 - For PostgreSQL, supply a PostgreSQL URI in `KW_SOURCE_URL` via private runtime configuration. The source account needs SELECT on a dedicated view `public.kumari_register` with a `code` column and the remaining register fields above. Map the source schema in that view. The adapter uses a fixed ordered query, a read-only session, a ten-second timeout and verified TLS (`sslmode=verify-full` outside local tests). It reads at most 1,001 rows to detect oversize exports. A database export in any supported file format also works.
+
+### Scheduled connectors
+
+Administrators with publish authority create connectors in the desktop Data integration section, or with `POST /connectors`. The worker runs each enabled connector on its own interval (5 minutes to 7 days). Each run applies the published input profile named by the connector's key, and records the last attempt, the last success and a fixed error code. Nothing from a connector's address or file content is stored in the error text.
+
+- `https_feed`: an HTTPS address with no credentials and no query string. The optional bearer comes from `KW_SOURCE_TOKEN`.
+- `file_drop`: one file name inside `KW_SOURCE_DIR`, ending csv, json, xml or xlsx. Only regular files are read, up to 8 MiB.
+- `postgres_view`: the view configured in `KW_SOURCE_DATABASE_URL`. A connector of this kind takes no address.
+
+An outage (`FEED_UNAVAILABLE`) degrades the register as the configured source does, and the last-known-good works stay in place. A missing file (`FILE_MISSING`) or an unconfigured connector (`NOT_CONFIGURED`) records only its own code and leaves the register alone. Rejected data (`SOURCE_REJECTED`) puts the register in conflict until a valid snapshot arrives. A connector whose profile is no longer published records `NO_PROFILE` and applies nothing. Connectors never retire works that a later snapshot leaves out. Run now queues the connector for the next worker pass, and `kw connectors` runs every due connector once.
 
 ## Refresh and reconciliation
 

@@ -11,6 +11,8 @@ Use this as the team checklist. Each row has a concrete acceptance check. Owners
 | KW_SOURCE_FILE | Local snapshot file path for a CLI sync or scheduled pull. Relative to process working directory |
 | KW_SOURCE_URL | Takes priority over file. An HTTPS snapshot endpoint or an approved read-only PostgreSQL source. Loopback HTTP with a numeric port is test-only. Redirects are rejected |
 | KW_SOURCE_TOKEN | Optional bearer for the outbound connector. Leave empty for the mock. Keep out of client apps and source control |
+| KW_SOURCE_DIR | Watched folder for file_drop connectors. Each connector reads one named csv, json, xml or xlsx file in this folder. Folders, symbolic links and names with separators are never read |
+| KW_SOURCE_DATABASE_URL | Read-only PostgreSQL URI for postgres_view connectors. Same rules as a PostgreSQL source: dedicated view `public.kumari_register`, verified TLS outside test |
 | KW_LISTEN | Defaults to 127.0.0.1:8080. Compose maps a container listener onto host loopback only |
 | KW_ORIGIN | One exact browser origin. Pilot requires the HTTPS site origin. An empty value disables cross-origin grants in test mode |
 | KW_SECRET_KEY | Private 32-byte base64-encoded TOTP sealing key required in pilot. Preserve it with the matching database |

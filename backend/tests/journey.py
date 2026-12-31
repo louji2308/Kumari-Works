@@ -253,6 +253,92 @@ print('PASS concurrent checks of one measurement: one succeeds, the other is ref
 assert post('test/batch','data',dict(csv=kw1(name='Keeriparai pipeline',revision='4')))['changed']==1
 assert 'verification_pending' not in blockers(),blockers()
 print('PASS local verification overlay')
+# Administrator input profiles: a provider export with its own headers and units is drafted, reviewed
+# by a different officer, staged, published and then shown in the officer register. Synthetic data only.
+def input_profiles():
+    IST=datetime.timezone(datetime.timedelta(hours=5,minutes=30))
+    PROFILE={
+     'columns':{'code':'Work ID','name':'Work name','block':'Block','scheme':'Scheme','basis':'Basis','progressBps':'Progress %',
+       'triggerBps':'Trigger %','estimatePaise':'Estimate (Rs)','capQty':'Cap qty','measuredQty':'Measured qty','coveredQty':'Covered',
+       'reservedQty':'Reserved','ratePaise':'Rate (Rs)','checked':'Checked','qc':'QC','scopeApproved':'Scope approved',
+       'registerComplete':'Register complete','revision':'Revision','agreement':'Agreement','bookRef':'Measurement book','unit':'Unit','asOf':'Watermark'},
+     'ignore':['Provider note'],
+     'scale':{'progressBps':'percent','triggerBps':'percent','estimatePaise':'rupees','ratePaise':'rupees'},
+     'values':{'basis':{'Running Account':'running'},'qc':{'Accepted':'accepted'},'checked':{'Yes':'true','No':'false'},
+       'scopeApproved':{'Yes':'true','No':'false'},'registerComplete':{'Yes':'true','No':'false'}},
+     'asOf':{'format':'dd/mm/yyyy hh:mm','timezone':'Asia/Kolkata'}}
+
+    stamp=(datetime.datetime.now(IST)-datetime.timedelta(minutes=2)).strftime('%d/%m/%Y %H:%M')
+    header='Work ID,Work name,Block,Scheme,Basis,Progress %,Trigger %,Estimate (Rs),Cap qty,Measured qty,Covered,Reserved,Rate (Rs),Checked,QC,Scope approved,Register complete,Revision,Agreement,Measurement book,Unit,Watermark,Provider note'
+    rows=[
+     f'KW-900,Culvert repair,BLK-1,PIPE,Running Account,35%,35,"1,50,000.00",100,40,0,0,"150.50",Yes,Accepted,Yes,Yes,1,AGR-9,MB-9,sqm,{stamp},first',
+     f'KW-901,Drain lining,BLK-1,PIPE,Running Account,50,50,"2,00,000",200,80,0,0,"120",Yes,Accepted,Yes,Yes,1,AGR-9,MB-9,m,{stamp},second']
+    export=(header+'\n'+'\n'.join(rows)+'\n').encode()
+
+    # 1. A data operator drafts the profile. Authority is limited to the ingest permission.
+    call('mappings','ae',{'code':'tnrd-sample','spec':PROFILE},expect=403)
+    draft=call('mappings','data',{'code':'tnrd-sample','spec':PROFILE})
+    assert draft['state']=='draft' and draft['profileVersion']==1 and draft['version']==1,draft
+    mapping=draft['id']
+
+    # 2. Publishing needs the publish permission, which the drafting operator does not hold. Independence (author differs
+    # from reviewer) is also enforced by the database check and the handler; seeded accounts cannot exercise it.
+    call(f'mappings/{mapping}/review','data',{'decision':'publish'},1,expect=403)
+    call(f'mappings/{mapping}/review','ae',{'decision':'publish'},1,expect=403)
+    assert call('mappings','data')['items'][0]['state']=='draft'
+
+    # 3. A different officer publishes the exact draft version.
+    published=call(f'mappings/{mapping}/review','pd',{'decision':'publish'},1)
+    assert published['state']=='published' and published['reviewerId'] and published['version']==2,published
+
+    # 4. A draft cannot be used, and a published profile can.
+    draft2=call('mappings','data',{'code':'tnrd-sample','spec':PROFILE})
+    assert draft2['profileVersion']==2
+    upload_body={'fileName':'provider-export.csv','mime':'text/csv','kind':'import','bytes':len(export),'sha256':hashlib.sha256(export).hexdigest()}
+    artifact=call('artifacts','data',upload_body)['id']
+    call(f'artifacts/{artifact}/content','data',export)
+    job_body={'sourceId':call('sources','data')[0]['sourceId'],'artifactId':artifact,'mappingVersion':'kw.csv.v1','format':'csv'}
+    call('imports','data',dict(job_body,mappingId=draft2['id']),expect=-409)   # draft: not usable
+    call(f'mappings/{draft2["id"]}/review','pd',{'decision':'reject'},1)
+
+    job=call('imports','data',dict(job_body,mappingId=mapping))
+    batch=call('imports/'+job['resourceIds'][0],'pd')
+    assert batch['state']=='preview',batch
+    assert batch['validRows']==2 and batch['invalidRows']==0,batch
+    assert batch['mappingId']==mapping,batch
+    first=batch['previewRows'][0]
+    assert first['code']=='KW-900' and first['progressBps']==3500 and first['estimatePaise']==15000000 and first['basis']=='running',first
+    assert 'Provider note' not in first,'ignored column leaked into the register'
+
+    # 5. The same bytes cannot be staged under a second profile or none. The reviewed batch is the only one.
+    call('imports','data',job_body,expect=-409)
+
+    # 6. A different officer publishes the reviewed checksum. The officer register then shows the provider's works.
+    call('imports/'+job['resourceIds'][0]+'/commit','data',{'checksum':batch['checksum']},batch['version'],expect=403)
+    call('imports/'+job['resourceIds'][0]+'/commit','pd',{'checksum':batch['checksum']},batch['version'])
+    codes={w['code']:w for w in call('works','ae')['items']}
+    assert 'KW-900' in codes and 'KW-901' in codes,sorted(codes)
+    assert codes['KW-900']['name']=='Culvert repair' and codes['KW-900']['estimatePaise']==15000000,codes['KW-900']
+    assert codes['KW-901']['estimatePaise']==20000000 and codes['KW-901']['physicalBps']==5000,codes['KW-901']
+    assert call('imports/'+job['resourceIds'][0],'pd')['state']=='committed'
+    assert call('imports/'+job['resourceIds'][0],'pd')['mappingId']==mapping
+    print('PASS input profile: draft, independent review, staged mapping, publication and officer register')
+
+def connectors():
+    # The HTTPS connector is disabled, so no worker pass fetches it. The watched-folder connector names a file that
+    # does not exist, so a run records FILE_MISSING without degrading the register. tests/connectors.py covers the flows.
+    off=call('connectors','pd',{'name':'journey-feed','kind':'https_feed','endpoint':'https://feeds.example.org/register.csv','intervalMinutes':60,'enabled':False})
+    assert off['enabled'] is False and off['version']==1 and 'lastSuccessAt' not in off,off
+    assert call('connectors/'+off['id']+'/update','pd',{'intervalMinutes':120},ver=1)['version']==2
+    call('connectors/'+off['id']+'/run','data',{},expect=409)
+    drop=call('connectors','pd',{'name':'journey-drop','kind':'file_drop','endpoint':'journey-missing.csv','intervalMinutes':5})
+    queued=call('connectors/'+drop['id']+'/run','data',{})
+    assert queued['enabled'] is True and queued['nextRunAt'],queued
+    assert any(c['name']=='journey-drop' for c in call('connectors','data')['items'])
+    print('PASS connector administration')
+
+input_profiles()
+connectors()
 print('SUCCESS',len(seen),'unique operations,',len(negative),'expected failures')
 # Sign-in needs enrolled credentials, so tests/auth.py exercises it after this journey.
 seen.add(('POST','/auth/login'))

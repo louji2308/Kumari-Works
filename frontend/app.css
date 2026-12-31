@@ -46,7 +46,7 @@ nav a:hover { background: #ffffff10 }
 nav [aria-current=page] { color: white; background: #366056 }
 nav [aria-current=page] svg { color: #f5b982 }
 .identity { display: grid; gap: 4px; padding: 18px 12px 0; border-top: 1px solid #ffffff30; margin-top: auto }
-.identity small, .intro p { color: #c7dcd4 }
+.identity small { color: #c7dcd4 }
 .shell main { width: 100%; max-width: 1390px; margin: 0 auto; padding: 36px clamp(18px,3.4vw,64px) 72px; overflow-wrap: anywhere }
 header,.between,.row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px }
 header,.between { justify-content: space-between }
@@ -130,39 +130,6 @@ button.danger { background: #a53e21; color: white }
 .work-row b { font-size: 1.4rem; color: var(--teal) }
 .physical { display: flex; gap: 8px; align-items: center; font-size: .89rem }
 progress { width: 70px; height: 9px; accent-color: var(--teal) }
-.login {
-  width: min(950px,93vw); min-height: 610px; margin: max(24px,calc(50dvh - 335px)) auto;
-  display: grid; grid-template-columns: 1fr 1fr; border-radius: 30px; color: #3c241b;
-  overflow: hidden; background: #f0d0bc; border: 1px solid #f5dfd0;
-  box-shadow: 0 28px 80px #59331d1a;
-}
-.intro {
-  padding: clamp(28px,5vw,65px) 18px 24px; min-width: 0;
-  background: #edccbb url("/images/kanniyakumari-sunrise.webp") center center / cover no-repeat;
-}
-.sign-in-brand {
-  display: flex; align-items: center; gap: 12px; width: fit-content; max-width: 100%;
-  margin: 0 auto; padding: 10px 20px 10px 12px; border: 1px solid #fff7e9d9;
-  background: #fff1e2bf; border-radius: 40px; backdrop-filter: blur(12px);
-}
-.sign-in-brand img {
-  width: 52px; height: 52px; flex: none; padding: 5px; object-fit: contain;
-  background: #fff9f0d9; border-radius: 50%;
-}
-.sign-in-brand div { padding-left: 12px; border-left: 1px solid #b67e65 }
-.sign-in-brand strong { display: block; font-size: clamp(1.2rem,2.9vw,1.7rem); line-height: 1.15 }
-.sign-in-brand small,.sign-in-hint { color: #704939 }
-.login-form {
-  display: flex; flex-direction: column; gap: 16px; padding: clamp(24px,4vw,47px);
-  background: linear-gradient(149deg,#fff2e4 0%,#f9e4d5 63%,#fff4e9 100%);
-}
-.login-form h1 { margin: 0; color: #422317; font-size: clamp(1.6rem,4vw,2.2rem) }
-.login-form .sign-in-hint { margin: -9px 0 2px }
-.login-form input { background: #fff8f0; border-color: #b9917d }
-.login-form .stack { gap: 10px }
-.login-form form button[type=submit] { background: #573427; border-color: #573427 }
-.login-form .secondary { color: #583124 }
-.login-form .password-visibility { justify-self: end; min-height: 30px; padding: 3px 8px }
 @media(max-width:1120px) {
   .metrics { grid-template-columns: repeat(2,minmax(0,1fr)) }
   .work-row { grid-template-columns: 1.5fr 1fr auto }
@@ -178,17 +145,6 @@ progress { width: 70px; height: 9px; accent-color: var(--teal) }
   .shell main { padding-top: 20px }
 }
 @media(max-width:660px) {
-  .login {
-    display: block; margin: 0; width: 100%; border: none; border-radius: 0; min-height: 100dvh;
-    background: #f0d0bc url("/images/kanniyakumari-sunrise.webp") center top / 100% auto no-repeat;
-    padding-bottom: max(8px,env(safe-area-inset-bottom));
-  }
-  .intro { background: none; min-height: clamp(230px,43dvh,400px); padding-top: max(26px,env(safe-area-inset-top)) }
-  .login-form {
-    position: relative; padding: 20px clamp(15px,5vw,27px); margin: -14px auto 0;
-    width: min(calc(100% - 16px),440px); border: 1px solid #fff8ed; border-radius: 29px;
-    background: linear-gradient(149deg,#fff2e4f0,#f9e4d5f5 63%,#fff4e9f5);
-  }
   .shell main { padding: 18px 12px 48px }
   header { margin-bottom: 16px }
   #page { gap: 14px }
@@ -214,3 +170,433 @@ progress { width: 70px; height: 9px; accent-color: var(--teal) }
 .account-options input { flex: none }
 .account-all { display: flex; align-items: baseline }
 .account-scope:has(.account-all input:checked) .account-limited { display: none }
+
+/* Sign in and account setup. A split card on desktop and one column on phones.
+   Colours come from the original phone app (commit 0b881f9). Motion stops for prefers-reduced-motion. */
+.stage {
+  --ink: #311e18; --muted: #785e51; --label: #7d6356; --cocoa: #321f19; --terra: #9c492f; --edge: #e6d3c4;
+  position: fixed; inset: 0; overflow: hidden; display: grid; isolation: isolate;
+  padding: clamp(24px,4.4vw,64px);
+  background: radial-gradient(ellipse at 46% 34%,#fffaf5 10%,#f7f0ea 54%,#efe6df);
+  color: var(--ink); font: 16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Display",Kumari,Arial,sans-serif; letter-spacing: -.01em;
+}
+html:lang(ta) .stage, html:lang(ta) .phone-stage { letter-spacing: normal }
+.stage *, .phone-stage * { -webkit-tap-highlight-color: transparent }
+.stage :focus-visible:not(input):not([tabindex="-1"]), .phone-stage .auth :focus-visible:not(input):not([tabindex="-1"]) { outline: 2px solid var(--terra); outline-offset: 3px }
+.field input:focus-visible { outline: none }
+.auth { width: min(1120px,100%); height: 100%; min-height: 0; min-width: 0; margin: 0 auto }
+
+.card {
+  display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr);
+  height: 100%; min-height: 0;
+  overflow: hidden; border: 1px solid #efdccd; border-radius: 32px; background: #fffdf9;
+  box-shadow: 0 24px 60px #5a33181f;
+  animation: card-in .6s cubic-bezier(.2,.8,.2,1) both;
+}
+
+/* Left: the photograph, the emblem and the sentence under it */
+.showcase {
+  position: relative; height: auto; display: flex; flex-direction: column; align-items: stretch; gap: 20px; min-width: 0;
+  padding: clamp(20px,2.8vw,36px); background: #f3ccbe; overflow: hidden; isolation: isolate;
+}
+.showcase::before {
+  content: ''; position: absolute; inset: 0; z-index: -1;
+  background: url("/images/kanniyakumari-sunrise.webp") center bottom / cover no-repeat;
+  animation: photo-in 1.4s cubic-bezier(.2,.8,.2,1) both;
+}
+.lang-pill {
+  align-self: flex-end; height: 38px; padding: 0 16px; border: 1px solid #ffffffb3; border-radius: 999px;
+  background: #fffaf2e6; color: var(--ink); font: inherit; font-size: 14px; font-weight: 550; cursor: pointer;
+  transition: background .2s, transform .15s; animation: rise .5s .1s cubic-bezier(.2,.8,.2,1) both;
+}
+.lang-pill:hover { background: #fffffff5 }
+.lang-pill:active { transform: scale(.97) }
+.showcase-copy {
+  display: grid; justify-items: start; gap: 16px; max-width: 340px; padding: 22px 24px;
+  border-radius: 24px; background: #fffaf2e6; box-shadow: 0 10px 30px #5a331820;
+  animation: rise .6s .18s cubic-bezier(.2,.8,.2,1) both;
+}
+.emblem { width: 52px; height: 52px; object-fit: contain }
+.showcase-title { margin: 0; font-size: 20px; font-weight: 500; line-height: 1.35; letter-spacing: -.02em; color: var(--ink) }
+:lang(ta) .showcase-title { font-size: 18px; line-height: 1.7; letter-spacing: normal }
+
+/* Right: the switch, then the form */
+.auth-panel { display: flex; flex-direction: column; justify-content: safe center; min-width: 0; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: clamp(28px,3.6vw,56px) }
+/* The sign-in half is wider than the setup half, because its label is the longer one in both languages (13 : 10). */
+.switch {
+  position: relative; display: grid; grid-template-columns: 13fr 10fr; margin-bottom: 28px; padding: 4px;
+  border-radius: 999px; background: #f3e7dc;
+}
+.switch-thumb {
+  position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) * 13 / 23);
+  border-radius: 999px; background: var(--cocoa); box-shadow: 0 6px 16px #321f1933;
+  transition: left .38s cubic-bezier(.2,.8,.2,1), width .38s cubic-bezier(.2,.8,.2,1);
+}
+.switch[data-active=setup] .switch-thumb { left: calc(4px + (100% - 8px) * 13 / 23); width: calc((100% - 8px) * 10 / 23) }
+.switch-option {
+  position: relative; z-index: 1; min-width: 0; min-height: 44px; padding: 8px 14px; border: 0; border-radius: 999px;
+  background: none; color: #6e5245; font: inherit; font-size: 14px; font-weight: 550; line-height: 1.2; text-align: center;
+  text-wrap: balance; white-space: normal; overflow-wrap: break-word; cursor: pointer;
+  transition: color .3s, transform .15s;
+}
+.switch-option:hover { color: var(--ink) }
+.switch-option[aria-pressed=true] { color: #fff8ef }
+.switch-option:active { transform: scale(.98) }
+:lang(ta) .switch-option { font-size: 13px; line-height: 1.3; padding: 6px 6px }
+
+.auth-body { display: flex; flex-direction: column; min-width: 0 }
+.auth-body > h1 { margin: 0; font-size: 28px; font-weight: 500; line-height: 1.2; letter-spacing: -.03em; animation: rise .42s .04s cubic-bezier(.2,.8,.2,1) both }
+.auth-body > .lead { margin: 8px 0 24px; color: var(--muted); font-size: 15px; line-height: 1.5; animation: rise .42s .1s cubic-bezier(.2,.8,.2,1) both }
+.auth-body > :not(h1):not(.lead) { animation: rise .42s .16s cubic-bezier(.2,.8,.2,1) both }
+/* Switching tabs: the whole form slides from the side the thumb travels; its parts do not animate again */
+.auth-body[data-dir=forward] { animation: body-from-right .42s cubic-bezier(.2,.8,.2,1) both }
+.auth-body[data-dir=back] { animation: body-from-left .42s cubic-bezier(.2,.8,.2,1) both }
+.auth-body[data-dir] > :not(.shake) { animation: none !important }
+@keyframes body-from-right { from { opacity: 0; transform: translateX(24px) } to { opacity: 1; transform: none } }
+@keyframes body-from-left { from { opacity: 0; transform: translateX(-24px) } to { opacity: 1; transform: none } }
+/* Developer builds only: the API origin and test-token fields sit behind one disclosure */
+.dev-options { margin-top: 2px; color: var(--muted); font-size: 13px }
+.dev-options summary { cursor: pointer; padding: 6px 2px; text-align: center; list-style: none; border-radius: 999px }
+.dev-options summary::-webkit-details-marker { display: none }
+.dev-options summary:focus-visible { outline: 2px solid var(--terra); outline-offset: 3px }
+.dev-options[open] > :not(summary) { margin-top: 12px }
+:lang(ta) .auth-body > h1 { line-height: 1.45; letter-spacing: normal }
+
+.auth-form { display: grid; gap: 16px; min-width: 0; margin: 0; padding: 0; border: 0 }
+.auth-form fieldset { display: grid; gap: 16px; min-width: 0; margin: 0; padding: 0; border: 0 }
+
+/* Floating labels */
+.field { position: relative; min-width: 0 }
+.field input {
+  display: block; width: 100%; height: 56px; margin: 0; padding: 22px 16px 6px;
+  border: 1px solid var(--edge); border-radius: 16px; background: #fffdf9; color: var(--ink);
+  font: inherit; font-size: 16px; accent-color: var(--terra);
+  transition: border-color .2s, box-shadow .2s, background .2s;
+}
+.field input:hover { border-color: #cbb19f }
+.field input:focus, .field input:focus-visible { outline: none; border-color: var(--terra); background: #fff; box-shadow: 0 0 0 4px #9c492f1f }
+.field input:disabled { opacity: .5 }
+/* Outlined field: the label starts inside the box and, once the field is focused or filled, rises onto the top border.
+   Its own background (the field colour) breaks the border only behind the words, with a small padding either side. */
+.field label {
+  position: absolute; left: 12px; top: 50%; max-width: calc(100% - 24px); overflow: hidden; padding: 0 5px; line-height: 1.25;
+  transform: translateY(-50%); transform-origin: left center; white-space: nowrap; text-overflow: ellipsis;
+  color: var(--label); font-size: 16px; font-weight: 400; pointer-events: none;
+  transition: top .22s cubic-bezier(.2,.8,.2,1), transform .22s cubic-bezier(.2,.8,.2,1), font-size .22s, color .2s, background-color .2s;
+}
+.field input:focus + label,
+.field input:not(:placeholder-shown) + label { top: 0; transform: translateY(-50%); font-size: 12px; font-weight: 550; color: var(--muted); background: #fffdf9 }
+.field input:focus + label { color: var(--terra); background: #fff }
+.field:has(.reveal) input { padding-right: 56px }
+.field .reveal { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; transition: background .2s }
+.field .reveal:hover { background: #32181918 }
+.field-group { display: grid; gap: 0; min-width: 0 }
+.field-group small { display: block; margin: 6px 2px 0; color: var(--muted); font-size: 13px }
+
+/* Buttons are pills */
+.action {
+  display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 52px; margin: 4px 0 0; padding: 0 20px;
+  border: 0; border-radius: 999px; background: var(--cocoa); color: #fff8ef; font: inherit; font-size: 16px; font-weight: 550; cursor: pointer;
+  box-shadow: inset 0 1px 2px #ffcaa449; transition: background .2s, transform .15s, box-shadow .2s;
+}
+.action:hover { background: #46291f; filter: none }
+.action:active { transform: scale(.985) }
+.action:disabled { cursor: progress; background: #5b4338; transform: none; opacity: 1 }
+.action:disabled::after {
+  content: ''; width: 16px; height: 16px; border: 2px solid #fff8ef55; border-top-color: #fff8ef; border-radius: 50%;
+  animation: spin .8s linear infinite;
+}
+.action.secondary { background: #fffbf4; color: var(--ink); border: 1px solid var(--edge); box-shadow: none }
+.action.secondary:hover { background: #fff }
+.action.secondary:disabled { background: #f4ece4; color: var(--muted) }
+.action.secondary:disabled::after { border-color: #9c492f40; border-top-color: var(--terra) }
+
+.foot { margin: 8px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; text-align: center }
+.auth-panel > #warning { margin: 0 0 18px; padding: 12px 14px; border-radius: 16px; background: #fbe6da; color: #8f4026; font-size: 14px; line-height: 1.45; animation: notice-in .3s ease-out both }
+
+/* Account setup, second step */
+.account-line { margin: 0; color: var(--muted); font-size: 15px }
+.account-line strong { color: var(--ink); font-weight: 550 }
+[data-enroll-first]:focus { outline: none }
+[data-enroll-credentials]:not([hidden]) { animation: rise .42s cubic-bezier(.2,.8,.2,1) both }
+.callout { display: flex; gap: 10px; padding: 14px 16px; border-radius: 16px; background: #f6ece3; color: #664939; font-size: 14px; line-height: 1.45 }
+.callout .ico { flex: none; margin-top: 1px }
+.qr { display: grid; place-items: center; padding: 14px; border-radius: 20px; background: #fbf4ec; border: 1px solid var(--edge) }
+.enroll-scan { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 18px; align-items: start; min-width: 0 }
+.enroll-details { display: grid; gap: 12px; min-width: 0 }
+.auth-qr { width: 176px; height: 176px; border-radius: 12px; background: #fff; image-rendering: pixelated; animation: fade-in .5s ease-out both }
+.secret-label { display: block; margin-bottom: 6px; color: #644437; font-size: 14px }
+.auth-secret { display: block; padding: 12px 16px; border-radius: 16px; background: #fbf4ec; border: 1px solid var(--edge); font-family: ui-monospace,Consolas,monospace; font-size: 14px; overflow-wrap: anywhere; user-select: all }
+.auth-body small { color: var(--muted); font-size: 13px }
+
+/* Motion */
+@keyframes card-in { from { opacity: 0; transform: translateY(18px) scale(.985) } to { opacity: 1; transform: none } }
+@keyframes photo-in { from { opacity: 0; transform: scale(1.08) } to { opacity: 1; transform: none } }
+@keyframes rise { from { opacity: 0; transform: translateY(10px) } to { opacity: 1; transform: none } }
+@keyframes fade-in { from { opacity: 0 } to { opacity: 1 } }
+@keyframes notice-in { from { opacity: 0; transform: translateY(-6px) } to { opacity: 1; transform: none } }
+@keyframes shake { 0%,100% { transform: none } 20% { transform: translateX(-7px) } 40% { transform: translateX(6px) } 60% { transform: translateX(-4px) } 80% { transform: translateX(2px) } }
+@keyframes spin { to { transform: rotate(360deg) } }
+.auth-body > .auth-form.shake { animation: shake .42s cubic-bezier(.36,.07,.19,.97) both }
+@media (prefers-reduced-motion: reduce) {
+  .stage *, .stage *::before, .stage *::after, .phone-stage *, .phone-stage *::before, .phone-stage *::after {
+    animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+  .action:disabled::after { animation-iteration-count: infinite !important; animation-duration: 1.6s !important }
+}
+
+/* Smaller screens: the split card becomes a stack, the photograph becomes a band */
+@media (max-width: 900px) {
+  .card { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr) }
+  .showcase { min-height: 0; padding: 18px; gap: 14px }
+  .auth-panel { padding: clamp(24px,5vw,44px) }
+}
+@media (max-width: 520px) {
+  .stage { padding: 16px }
+  .card { border-radius: 24px }
+  .showcase { padding: 12px; gap: 12px }
+  .enroll-scan { grid-template-columns: minmax(0,1fr) }
+  .showcase-copy { gap: 12px; padding: 16px 18px }
+  .showcase-title { font-size: 16px }
+  .auth-panel { padding: 24px 20px 28px }
+  .auth-body > h1 { font-size: 24px }
+  .switch-option { font-size: 13px; line-height: 1.2; padding: 6px 8px; white-space: normal }
+  .auth-qr { width: 144px; height: 144px }
+  .qr { padding: 10px }
+  .lang-pill { height: 34px; padding: 0 14px }
+  .showcase-copy { padding: 12px 14px; gap: 10px }
+  .emblem { width: 40px; height: 40px }
+  .auth-panel { padding: 20px 20px 22px }
+  .switch { margin-bottom: 18px }
+  .auth-body > h1 { font-size: 22px }
+  .auth-body > .lead { margin: 6px 0 16px; font-size: 14px }
+  .auth-form, .auth-form fieldset { gap: 12px }
+  .field input { height: 50px }
+  .action { min-height: 48px }
+}
+
+/* Short desktop screens: tighter rhythm so the whole sign-in and setup fit without scrolling the page */
+@media (min-width: 901px) and (max-height: 760px) {
+  .showcase-copy { padding: 16px 18px; gap: 10px }
+  .emblem { width: 40px; height: 40px }
+  .auth-body > h1 { font-size: 24px }
+  .auth-body > .lead { margin: 4px 0 14px; font-size: 14px }
+  .field input { height: 48px }
+  .action { min-height: 46px }
+}
+
+@media (min-width: 901px) and (max-height: 820px) {
+  .auth-panel { padding: 24px clamp(28px,3.6vw,56px) }
+  .switch { margin-bottom: 20px }
+  .auth-form, .auth-form fieldset { gap: 12px }
+  .auth-body > .lead { margin-bottom: 16px }
+  .field input { height: 52px }
+  .action { min-height: 48px }
+  .auth-qr { width: 144px; height: 144px }
+}
+
+/* The invitation lead does not apply once the QR step is showing; the step's own heading and notes take over */
+.auth-body:has([data-enroll-credentials]:not([hidden])) > .lead { display: none }
+
+/* Officer app in the phone design (commit 0b881f9). The frame shows only on desktop browsers; phones get the full screen. */
+.phone-stage { --ink: #311e18; --muted: #785e51; --label: #7d6356; --cocoa: #321f19; --terra: #9c492f; --edge: #e6d3c4; position: fixed; inset: 0; display: grid; place-items: center; overflow: hidden; background: radial-gradient(ellipse at 46% 34%,#fffaf5 10%,#f7f0ea 54%,#efe6df) }
+.device { position: relative; width: 100%; height: 100dvh; padding: 0 }
+.display {
+  --ink: #311e18; --muted: #785e51; --line: #743a1d16; --top: max(14px,env(safe-area-inset-top)); --bottom: max(16px,env(safe-area-inset-bottom));
+  position: relative; height: 100%; overflow: hidden; isolation: isolate; color: var(--ink);
+  background: linear-gradient(164deg,#f7ddc9,#f2e3d9 34%,#f8eee6 70%,#f5e8dc);
+}
+.island, .handle, .hw { display: none }
+.phone-stage button, .phone-stage a { letter-spacing: -.022em }
+
+#bar {
+  margin: 0; position: absolute; left: 15px; right: 15px; top: var(--top); z-index: 4; display: flex; align-items: center; gap: 6px;
+  height: 66px; padding: 7px 9px; border-radius: 34px; border: 1px solid #fff7edbd;
+  background: linear-gradient(150deg,#fffaf4aa,#fffbf35e); box-shadow: inset 0 1.5px 2px #ffffffbd, 0 5px 16px #7848240e;
+  backdrop-filter: blur(24px) saturate(1.2); -webkit-backdrop-filter: blur(24px) saturate(1.2);
+}
+.bar-title { flex: 1; min-width: 0; display: grid; padding: 0 8px }
+.bar-title small { color: #735240; font-size: 12px; letter-spacing: -.1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.bar-title strong { font-size: 18px; font-weight: 500; letter-spacing: -.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.display button.ib, .display a.ib, .sheet button.ib {
+  width: 45px; height: 45px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%;
+  background: #fffaf23b; color: var(--ink); min-height: 0; padding: 0; border: 0; text-decoration: none;
+}
+.display button.ib:hover, .display a.ib:hover { background: #ffffff64 }
+.display button.ib svg, .display a.ib svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round }
+.display button.ib svg path, .display a.ib svg path { fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round }
+
+.phone-stage #page.stack {
+  position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; outline: none;
+  padding: calc(var(--top) + 84px) 20px calc(var(--bottom) + 84px); scroll-padding-block: calc(var(--top) + 84px) calc(var(--bottom) + 84px);
+}
+.phone-stage #page.stack::-webkit-scrollbar { display: none }
+.phone-stage .display > .warning { position: absolute; left: 20px; right: 20px; top: calc(var(--top) + 78px); z-index: 5; margin: 0 }
+
+#dock {
+  position: absolute; z-index: 3; left: 12px; right: 12px; bottom: var(--bottom); display: flex; justify-content: space-around; gap: 2px; padding: 6px;
+  border-radius: 40px; background: linear-gradient(170deg,#422a22f5,#231510f7); border: 1px solid #38241f88;
+  box-shadow: 0 7px 17px #4626112b, inset 0 1px 1px #fff5da52; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  order: 0; overflow: visible; width: auto; min-height: 0; margin: 0;
+}
+#dock a {
+  flex: 1; height: 54px; padding: 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  border-radius: 35px; color: #f8e8da; font-size: 12px; letter-spacing: -.12px; text-decoration: none; transition: background .18s;
+}
+#dock a svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round }
+#dock a svg path { fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round }
+#dock a[aria-current=page] { background: #fff1df22; box-shadow: inset 0 1px 1px #ffead425; color: #ffdfbb }
+#dock a:hover { background: #fff1df1c }
+
+/* Menu sheet: a native dialog, so focus is trapped, Escape closes it and focus returns to the menu button */
+.sheet {
+  position: fixed; inset: auto 0 0 0; margin: 0 auto; width: min(100%,440px); max-width: 100%; max-height: 82dvh;
+  padding: 0; border: 0; border-radius: 37px 37px 0 0; background: #fff8f1; color: var(--ink, #311e18); overflow: hidden;
+  box-shadow: 0 -18px 50px #4a2a1a33;
+}
+.sheet::backdrop { background: #2a1b1466; backdrop-filter: blur(3px) }
+.sheet[open] { animation: sheet-up .32s cubic-bezier(.2,.8,.2,1) both }
+@keyframes sheet-up { from { transform: translateY(24px); opacity: 0 } to { transform: none; opacity: 1 } }
+.sheet-body { padding: 18px 18px calc(18px + env(safe-area-inset-bottom)) }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px }
+.sheet-head h2 { margin: 0; font-size: 22px; font-weight: 500; letter-spacing: -.88px }
+.sheet-links { display: grid; border-radius: 27px; background: #fffaf392; border: 1px solid #fffaf3b0; padding: 0 15px; margin-bottom: 14px }
+.sheet-links a { display: flex; align-items: center; gap: 13px; min-height: 52px; padding: 0; border-radius: 0; background: none; color: var(--ink); text-decoration: none; font-size: 16px; letter-spacing: -.3px }
+.sheet-links a + a { border-top: 1px solid #743a1d16 }
+.sheet-links a svg { width: 22px; height: 22px; flex: none; color: #785e51; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round }
+.sheet-links a svg path { fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round }
+.sheet-links a[aria-current=page] { color: #874931; font-weight: 550; background: none }
+.sheet-actions { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px }
+.sheet-actions .sheet-btn { min-height: 44px; padding: 0 8px; border-radius: 40px; border: 1px solid #74422326; background: #fffbf496; color: var(--ink); font: inherit; font-size: 14px; white-space: nowrap; cursor: pointer }
+.sheet-actions .sheet-btn:hover { background: #fffaf4 }
+.sheet-actions .sheet-btn:focus-visible, .display :focus-visible { outline: 2px solid #9e543c; outline-offset: 3px }
+
+/* Desktop browsers: the framed phone. Narrow windows, phones and tablets keep full screen. */
+@media (min-width: 700px) and (pointer: fine) {
+  .phone-stage { padding: 0 }
+  .device {
+    --rad: 62px; --rim: 10px; width: 440px; height: 884px; flex: none; transform: scale(var(--fit, 1)); padding: var(--rim); border-radius: var(--rad);
+    background: linear-gradient(112deg,#836e5c,#e2d3c4 7%,#4b392c 28%,#bea995 60%,#796754 81%,#ebdfcd 95%,#846f5e);
+    box-shadow: 0 34px 76px -28px #59381a5c, 0 10px 23px -10px #5c463534, inset 0 0 0 1px #55463e, inset 0 0 0 2px #fffaeb90;
+  }
+  .device::before { content: ''; position: absolute; inset: 3px; border-radius: calc(var(--rad) - 3px); background: #110f0e; box-shadow: 0 0 0 1px #1b1511, inset 0 0 0 1px #655b54 }
+  .display { --top: 56px; --bottom: 24px; border-radius: calc(var(--rad) - var(--rim)); clip-path: inset(0 round calc(var(--rad) - var(--rim))) }
+  .island { display: block; position: absolute; z-index: 9; top: 11px; left: 50%; transform: translateX(-50%); width: 30%; height: 34px; border-radius: 72px; background: #070605 }
+  .handle { display: block; position: absolute; z-index: 9; bottom: 8px; left: 33.5%; width: 33%; height: 4.6px; border-radius: 9px; background: #231c19 }
+  /* Hardware keys on the frame's edges: silent switch, volume up and down on the left, power on the right */
+  .hw { display: block; position: absolute; width: 4px; border-radius: 3px; background: linear-gradient(90deg,#5d4d42,#d6c6b4 50%,#5d4d42); box-shadow: inset 0 0 0 .5px #2b211c, 0 1px 2px #3a2a2033 }
+  .hw-mute { left: -4px; top: 150px; height: 32px }
+  .hw-up { left: -4px; top: 206px; height: 60px }
+  .hw-down { left: -4px; top: 280px; height: 60px }
+  .hw-power { right: -4px; top: 236px; height: 92px }
+  #dock { left: 8%; right: 8% }
+}
+.sheet-actions #reload { font: inherit; font-size: 14px; font-weight: 400; line-height: 1.2 }
+
+/* Officer sign-in inside the phone frame. The screen is laid out at its design size (426 x 884 on desktop, scaled to the window),
+   so text wraps the same at every window size. The photograph band takes the spare height; the form sheet keeps its natural height.
+   Only a real device too short for the form scrolls, and only the sheet does. */
+.phone-stage .phone-auth { width: 100%; height: 100%; margin: 0 }
+.phone-stage .phone-auth .card {
+  grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(170px,1fr) minmax(0,auto);
+  height: 100%; border: 0; border-radius: 0; box-shadow: none;
+}
+.phone-stage .phone-auth .showcase {
+  flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: space-between; position: relative;
+  min-height: 0; height: auto; padding: max(14px, calc(var(--top) - 40px)) 14px 24px; gap: 10px;
+}
+/* Header row: emblem on the left, language switch on the right. The sentence sits in its own card below.
+   The copy wrapper is dissolved (display: contents) so its three parts become items of the grid. */
+.phone-stage .phone-auth .showcase {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; column-gap: 12px; row-gap: 10px;
+}
+.phone-stage .phone-auth .showcase-copy { display: contents }
+.phone-stage .phone-auth .emblem { grid-column: 1; grid-row: 1; width: 40px; height: 40px; filter: drop-shadow(0 2px 6px #5a331833) }
+.phone-stage .phone-auth .lang-pill { grid-column: 2; grid-row: 1; align-self: center; height: 34px; padding: 0 14px; font-size: 13px }
+.phone-stage .phone-auth .showcase-title {
+  grid-column: 1 / -1; grid-row: 2; margin: 0; padding: 14px 16px; border-radius: 22px; background: #fffaf2e6;
+  box-shadow: 0 10px 30px #5a331820; font-size: 15px; line-height: 1.4;
+  animation: rise .6s .18s cubic-bezier(.2,.8,.2,1) both;
+}
+:lang(ta) .phone-stage .phone-auth .showcase-title { font-size: 14px; line-height: 1.6 }
+.phone-stage .phone-auth .auth-panel {
+  justify-content: flex-start; overflow-y: auto; scrollbar-width: none; min-height: 0;
+  margin-top: -18px; padding: 20px 22px 22px; border-radius: 32px 32px 0 0; background: #fffdf9;
+  position: relative; box-shadow: 0 -12px 30px #5a331814;
+}
+.phone-stage .phone-auth .auth-panel::-webkit-scrollbar { display: none }
+.phone-stage .phone-auth .switch { margin-bottom: 18px }
+.phone-stage .phone-auth .auth-body > h1 { font-size: 26px }
+:lang(ta) .phone-stage .phone-auth .auth-body > h1 { font-size: 24px; line-height: 1.3 }
+.phone-stage .phone-auth .auth-body > .lead { margin: 6px 0 16px; font-size: 14px; line-height: 1.5 }
+:lang(ta) .phone-stage .phone-auth .auth-body > .lead { font-size: 13.5px; line-height: 1.6 }
+.phone-stage .phone-auth .auth-form, .phone-stage .phone-auth .auth-form fieldset { gap: 12px }
+.phone-stage .phone-auth .field input { height: 50px }
+.phone-stage .phone-auth .action { min-height: 50px }
+.phone-stage .phone-auth .foot { margin-top: 10px; font-size: 13px; line-height: 1.5 }
+.phone-stage .phone-auth .auth-panel > #warning { margin: 0 0 16px }
+/* Account setup in the frame: the QR and setup key sit side by side, the explanation spans the full width under them */
+.phone-stage .phone-auth .enroll-scan { grid-template-columns: 148px minmax(0,1fr); gap: 14px }
+.phone-stage .phone-auth .qr { padding: 8px; border-radius: 18px }
+.phone-stage .phone-auth .auth-qr { width: 132px; height: 132px }
+.phone-stage .phone-auth .enroll-details { gap: 8px; align-content: start }
+.phone-stage .phone-auth .secret-label { margin-bottom: 4px; font-size: 13px }
+.phone-stage .phone-auth .auth-secret { padding: 9px 10px; font-size: 13px; line-height: 1.5; border-radius: 14px }
+.phone-stage .phone-auth .enroll-details small { font-size: 12px; line-height: 1.4 }
+.phone-stage .phone-auth .callout { padding: 10px 12px; font-size: 13px; line-height: 1.45; border-radius: 14px }
+.phone-stage .phone-auth .account-line { margin: 0; font-size: 14px }
+/* Focus moved to a heading or line by script is not a keyboard stop, so it shows no ring */
+[tabindex="-1"]:focus { outline: none }
+
+/* Short real screens (for example 360 x 740 in Tamil): the photograph band gives up height so the form still fits */
+@media (max-width: 699px) and (max-height: 780px) {
+  .phone-stage .phone-auth .card { grid-template-rows: minmax(150px,1fr) minmax(0,auto) }
+  /* Account setup on a short phone: the sentence steps aside so the setup form has the room; the emblem and switch stay */
+  .phone-stage .phone-auth .card:has([data-enroll-credentials]:not([hidden])) { grid-template-rows: minmax(104px,1fr) minmax(0,auto) }
+  .phone-stage .phone-auth .card:has([data-enroll-credentials]:not([hidden])) .showcase-title { display: none }
+  .phone-stage .phone-auth .auth-panel { padding: 18px 18px 18px }
+  .phone-stage .phone-auth .switch { margin-bottom: 14px }
+  .phone-stage .phone-auth .auth-body > h1 { font-size: 24px }
+  :lang(ta) .phone-stage .phone-auth .auth-body > h1 { font-size: 22px }
+  .phone-stage .phone-auth .auth-body > .lead { margin: 6px 0 14px }
+  .phone-stage .phone-auth .auth-form, .phone-stage .phone-auth .auth-form fieldset { gap: 10px }
+  .phone-stage .phone-auth .field input, .phone-stage .phone-auth .action { height: 46px; min-height: 46px }
+  .phone-stage .phone-auth .foot { margin-top: 8px; font-size: 12.5px; line-height: 1.45 }
+  :lang(ta) .phone-stage .phone-auth .foot { font-size: 12.5px }
+  .phone-stage .phone-auth .showcase-copy { padding: 10px 14px }
+  .phone-stage .phone-auth .qr { padding: 6px }
+  .phone-stage .phone-auth .auth-qr { width: 120px; height: 120px }
+  .phone-stage .phone-auth .auth-secret { padding: 7px 9px }
+  .phone-stage .phone-auth .callout { padding: 8px 10px; font-size: 12.5px; line-height: 1.4 }
+  .phone-stage .phone-auth .account-line { font-size: 13px }
+}
+
+/* Officer app in the frame. The screen is phone-sized whatever the window is, so the phone layout rules apply to it directly.
+   The frame uses the plan's peach and cocoa tokens (docs/UI-UPDATE-PLAN.md section 3). Green stays only for a good status (.positive). */
+.phone-stage {
+  --pine: #321f19; --teal: #874931; --muted: #785e51; --line: #e6d3c4; --cream: #fbf3ec; --clay: #9c492f;
+}
+.phone-stage .metrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px }
+.phone-stage .stat { padding: 13px; font-size: .86rem; gap: 6px; border-radius: 22px }
+.phone-stage .stat strong, .phone-stage .metric { font-size: 1.25rem; letter-spacing: -.03em }
+.phone-stage .stat small { font-size: .76rem }
+.phone-stage .stat:nth-child(2) { background: #f7ddcb; border-color: #ecc4a9; color: #5e2d1c }
+.phone-stage .stat:nth-child(2) strong { color: #5e2d1c }
+.phone-stage .work-row { grid-template-columns: minmax(0,1fr) auto; gap: 10px }
+.phone-stage .work-row > div:nth-child(3) { grid-column: 1/-1; grid-row: 3 }
+.phone-stage .work-row .physical { grid-row: 2; grid-column: 1/-1 }
+.phone-stage .segmented { width: 100% }
+.phone-stage .mode { flex: 1; padding: 7px; min-height: 38px }
+.phone-stage .compact { min-height: 40px }
+.phone-stage .row { gap: 7px }
+.phone-stage .warning, .phone-stage .danger { color: #9d3c1d; background: #fbe6da }
+/* Stage heatmap, recoloured to the peach scale in the plan */
+.phone-stage .h0 { background: #f3e9e1; color: #6b4a3c }
+.phone-stage .h1 { background: #f6dccb; color: #5e2d1c }
+.phone-stage .h2 { background: #ecbc9c; color: #4a2315 }
+.phone-stage .h3 { background: #d9946c; color: #3f1d10 }
+.phone-stage .h4 { background: #b0603f; color: #fff8ef }
+.phone-stage .h5 { background: #6f3a28; color: #fff8ef }
+#dock a span { white-space: nowrap }
+.phone-stage #matrix th { white-space: nowrap }

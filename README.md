@@ -35,6 +35,8 @@ Ctrl+C stops the web launcher. Use the separate stop command for Compose. The ro
 
 The [pilot authentication guide](docs/AUTHENTICATION.md) covers the HTTPS setup, administrator bootstrap, officer invitations, recovery and physical phone testing with Google Authenticator. Use the local Compose commands above for the synthetic development stack.
 
+For a private HTTPS pilot on this laptop, see [the local pilot guide](docs/LOCAL-PILOT.md). Run `python tools/pilot.py start`, `status`, `verify` and `stop` from the root. It uses its own database volume and does not touch the development stack.
+
 ## Verify a change
 
 Run `python tools/check.py` from the root. For backend work run `go vet ./...` and `go test -race ./...` from `backend/`. The commands below use a temporary PostgreSQL cluster and require Go, PostgreSQL tools and Python. Node 20+ enables the JavaScript client checks. For the UI journey, install the Python Playwright package, set `KW_BROWSER` to the Chromium executable, and stop any web launcher on port 5173. The HTTPS pilot browser journey also needs OpenSSL and free ports 18087 and 18443. Each command creates a separate database.

@@ -53,6 +53,10 @@ type RegisterRow struct {
 
 type fields map[string]string
 
+// maxProviderColumns bounds a provider export. Unmapped columns still fail canonical validation unless an
+// input profile ignores them. Workbooks read literal cells A to V only.
+const maxProviderColumns = 64
+
 // Unit conversion requires an explicit header. Never guess a scale from a value.
 var aliases = func() map[string]string {
 	m := map[string]string{"workcode": "code", "workname": "name", "measurementbook": "bookRef", "agreementref": "agreement"}
@@ -164,7 +168,7 @@ func readRows(raw []byte, format string) []fields {
 			if errors.As(err, &syntax) {
 				fail(422, "INVALID", "Row "+strconv.Itoa(syntax.Line)+": malformed CSV")
 			}
-			input(err == nil && len(row) <= 22 && len(table) < 1001, "Check CSV dimensions and quoting")
+			input(err == nil && len(row) <= maxProviderColumns && len(table) < 1001, "Check CSV dimensions and quoting")
 			table = append(table, row)
 		}
 		rows = tableRows(table)
@@ -174,7 +178,7 @@ func readRows(raw []byte, format string) []fields {
 }
 
 func tableRows(table [][]string) []fields {
-	input(len(table) > 1 && len(table[0]) <= 22, "Provide a register header and data")
+	input(len(table) > 1 && len(table[0]) <= maxProviderColumns, "Provide a register header and data")
 	rows := make([]fields, 0, len(table)-1)
 	for _, values := range table[1:] {
 		input(len(values) <= len(table[0]), "More fields than the register header")
@@ -209,7 +213,7 @@ func jsonRows(raw []byte) []fields {
 		for decoder.More() {
 			key, ok := next().(string)
 			_, duplicate := row[key]
-			input(ok && !duplicate && len(row) < 22, "Check JSON field names")
+			input(ok && !duplicate && len(row) < maxProviderColumns, "Check JSON field names")
 			value := next()
 			_, nested := value.(json.Delim)
 			input(!nested, "Expected flat JSON work records")
@@ -258,7 +262,7 @@ func xmlRows(raw []byte) []fields {
 			case 2:
 				key = v.Name.Local
 				_, duplicate := row[key]
-				input(!duplicate && len(row) < 22, "Check XML field names")
+				input(!duplicate && len(row) < maxProviderColumns, "Check XML field names")
 				row[key] = ""
 			default:
 				input(false, "Expected flat work elements")

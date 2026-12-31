@@ -2,7 +2,7 @@
 export async function render(ctx) {
   const { route, id, me, catalog, can, t, esc, label, money, date, link, form,
     action, all, get, write, go, refresh, toast } = ctx;
-  const operational = me.mode === 'test';
+  const testMode = me.mode === 'test';
   const mine = assignment => me.assignmentIds.includes(assignment);
   const officers = catalog.assignments;
   const officer = id => officers.find(person => person.id === id)?.displayName || id;
@@ -139,17 +139,17 @@ export async function render(ctx) {
     if (can('act')) {
       annotated('notes', t('Add note', 'குறிப்பு சேர்'));
       if (open && task.localTask) annotated('resolve', t('Close follow-up', 'தொடர் பணியை முடி'));
-      if (operational && open) {
+      if (open) {
         add('hold', t('Place on hold', 'நிறுத்தி வை'), field('reasonCode', t('Reason code', 'காரணக் குறியீடு'))
           + notes + time('reviewAt', t('Review on', 'மீளாய்வு தேதி')), v => ({...v, reviewAt: iso(v.reviewAt)}));
         if (peers.length) add('dispatch', t('Dispatch', 'அனுப்பு'), destination(peers, 'destinationAssignmentId') + reason);
       }
-      if (operational && owns && task.state === 'held') annotated('resume', t('Resume task', 'மீண்டும் தொடங்கு'));
+      if (owns && task.state === 'held') annotated('resume', t('Resume task', 'மீண்டும் தொடங்கு'));
     }
-    if (operational && can('receive') && task.state === 'in_transit' && mine(task.recipientId)) {
+    if (can('receive') && task.state === 'in_transit' && mine(task.recipientId)) {
       annotated('acknowledge', t('Accept custody', 'பொறுப்பை ஏற்கவும்'));
     }
-    if (operational && can('assign') && peers.length) {
+    if (can('assign') && peers.length) {
       add('transfer', t('Transfer custody', 'பொறுப்பை மாற்று'), destination(peers) +
         field('orderRef', t('Order reference', 'ஆணை எண்')) + reason);
     }
@@ -207,11 +207,11 @@ export async function render(ctx) {
     ]);
     const titles = new Map(works.map(work => [work.id, work.code + ' · ' + work.name]));
     let create = '';
-    if (operational && can('prepare')) {
+    if (can('prepare')) {
       if (!id) create = link('works', '', t('Choose a work to bill', 'பட்டியலுக்கு பணியைத் தேர்வு செய்க'));
       else {
         const [dec] = await all('works/' + id + '/eligibility');
-        if (dec.state === 'eligible_unbilled') {
+        if (dec?.state === 'eligible_unbilled') {
           const evidence = await all('works/' + id + '/evidence');
           const line = dec.lines[0];
           create = command(t('Reserve draft', 'வரைவு ஒதுக்கு'),
@@ -223,7 +223,7 @@ export async function render(ctx) {
             (v, data) => ({decisionIds: [dec.id], billType: dec.billType, payeeRef: v.payeeRef,
               lines: [{lotId: line.lotId, qty: v.qty}], evidenceIds: evidenceIds(data)}),
             result => go('claim', result.id));
-        } else create = panel(badge(dec.state) + note(dec.nextAction));
+        } else create = dec ? panel(badge(dec.state) + note(dec.nextAction)) : panel(note(t('No eligibility decision is available yet.', 'இன்னும் தகுதி முடிவு கிடைக்கவில்லை.')));
       }
     }
     return (id ? workHeading(works[0]) : '') + create + cards(rows, claim =>
@@ -234,7 +234,7 @@ export async function render(ctx) {
   }
 
   function claimCommands(claim, task, evidence) {
-    if (!operational || !task || task.state !== 'open' || !mine(task.ownerAssignmentId)) return '';
+    if (!task || task.state !== 'open' || !mine(task.ownerAssignmentId)) return '';
     const claimPath = 'claims/' + claim.id + '/';
     const taskPath = 'tasks/' + task.id + '/';
     const proofFields = proof(evidence, true, claim.evidenceIds);
@@ -303,7 +303,7 @@ export async function render(ctx) {
   }
 
   function evidenceUpload(rows) {
-    if (!operational || !can('evidence') || !can('upload')) return '';
+    if (!testMode || !can('evidence') || !can('upload')) return '';
     const uploads = new WeakMap();
     const rejected = rows.filter(row => row.state === 'rejected');
     const replacement = rejected.length ? select('replace', t('Replace rejected evidence', 'நிராகரித்த சான்றை மாற்று'), [
@@ -344,7 +344,7 @@ export async function render(ctx) {
       field('reportRef', t('Report reference', 'அறிக்கை எண்')) + field('message', t('Message', 'செய்தி')),
       'evidence/requests', undefined, v => ({items: [{workId: id, reportRef: v.reportRef}], message: v.message})) : '';
     return workHeading(work) + evidenceUpload(rows) + request + cards(rows, row => {
-      const review = operational && can('qc') && row.state === 'pending' ?
+      const review = can('qc') && row.state === 'pending' ?
         command(t('Review evidence', 'சான்றை மதிப்பிடு'), decision + reason,
           'evidence/' + row.id + '/review', row.version, v => ({accept: v.accept === 'yes', reason: v.reason})) : '';
       return panel(`<div class="between"><h3>${esc(row.kind)}</h3>${badge(row.state)}</div>
@@ -362,9 +362,9 @@ export async function render(ctx) {
     ]);
     const items = agreements.flatMap(a => a.items);
     const proofFields = proof(evidence);
-    const needsEvidence = operational && !proofFields && (can('measure') || can('check'));
+    const needsEvidence = !proofFields && (can('measure') || can('check'));
     let record = '';
-    if (operational && can('measure') && proofFields && items.length) {
+    if (can('measure') && proofFields && items.length) {
       record = command(t('Record measurement', 'அளவைப் பதிவு செய்'),
         select('itemId', t('Item and sanctioned quantity', 'இனம் மற்றும் அனுமதித்த அளவு'),
           items.map(item => [item.itemId, item.code + ' · ' + item.capQty + ' ' + item.unit])) +
@@ -381,7 +381,7 @@ export async function render(ctx) {
       (needsEvidence ? proofNeeded(id) : record) + cards(entries, row => {
         const entry = row.entry;
         const recheck = row.state !== 'pending' && !row.currentVerification;
-        const check = operational && can('check') && proofFields && !row.currentVerification ?
+        const check = can('check') && proofFields && !row.currentVerification ?
           command(t('Check measurement', 'அளவைச் சரிபார்'),
             decision + reason + proof(evidence, true, entry.evidenceIds), 'measurements/' + row.id + '/check',
             row.version, (v, data) => ({accept: v.accept === 'yes', reason: v.reason, evidenceIds: evidenceIds(data)})) : '';

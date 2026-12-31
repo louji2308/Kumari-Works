@@ -395,6 +395,10 @@ func (q *req) read() any {
         'remainingPaise',case when $1='' then amount-coalesce((select sum(m.amount) from matches m where m.event_id=l.id),0) end,
         'allocatedPaise',case when $1<>'' then (select sum(m.amount) from matches m join settlements s on s.id=m.settlement_id where m.event_id=l.id and s.claim_id::text=$1) end,
         'externalRef',event_ref,'originalId',original,'at',at_time,'status',case when $1='' then 'unmatched' else 'matched' end)) from ledger l where (($1='' and kw.is_district() and amount>coalesce((select sum(m.amount) from matches m where m.event_id=l.id),0)) or ($1<>'' and exists(select from matches m join settlements s on s.id=m.settlement_id where m.event_id=l.id and s.claim_id::text=$1))) and at_time>=coalesce(nullif($2,'')::timestamptz,'-infinity') and at_time<=coalesce(nullif($3,'')::timestamptz,'infinity') order by at_time,l.id`, id, v.Get("from"), v.Get("to")))
+	case "/mappings":
+		return q.pg(q.all(mappingSQL + "order by mapping_key,profile_version"))
+	case "/connectors":
+		return q.pg(q.all(connectorSQL + "order by name"))
 	case "/imports":
 		return q.pg(q.all(importSQL + " where artifact_id is not null and kw.is_district() order by created_at desc,id"))
 	case "/imports/{importId}":

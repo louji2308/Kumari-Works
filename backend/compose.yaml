@@ -6,7 +6,6 @@ x-common: &common
     DATABASE_URL: "postgres://kw:${KW_DB_PASSWORD:?run python scripts/setup.py}@db:5432/kw?sslmode=disable"
     KW_SECRET_KEY: "${KW_SECRET_KEY:-}"
     KW_MODE: test
-    KW_SOURCE_FILE: examples/works.csv
     KW_LISTEN: "0.0.0.0:8080"
     KW_ORIGIN: "${KW_ORIGIN:-http://localhost:5173}"
   read_only: true
@@ -28,7 +27,9 @@ services:
   initialize:
     <<: *common
     entrypoint: ["/bin/sh","-ec"]
-    command: ["kw init >/dev/null && kw sync"]
+    # The bundled synthetic register is loaded once, here. The API and worker have no automated source, so
+    # the register changes only through reviewed uploads (import profiles and publication).
+    command: ["kw init >/dev/null && KW_SOURCE_FILE=examples/works.csv kw sync"]
     depends_on:
       db: {condition: service_healthy}
   api:

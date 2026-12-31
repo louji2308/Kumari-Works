@@ -9,7 +9,7 @@ const importSQL = `select jsonb_strip_nulls(jsonb_build_object(
  'id',id,'version',version,'source','register','state',state,'artifactId',artifact_id,
  'validRows',coalesce(summary->'rows','0'::jsonb),'invalidRows',jsonb_array_length(issues),
  'checksum',checksum,'createdAt',created_at,'fileName',summary->>'fileName',
- 'previewRows',summary->'previewRows')) from batches`
+ 'previewRows',summary->'previewRows','mappingId',mapping_id)) from batches`
 
 // Capture user input problems only. Operational/database errors abort the transaction.
 func inspect(issues *[]M, row int, fn func()) {
@@ -63,6 +63,15 @@ func (q *req) stageImport() any {
   and metadata->>'kind'='import' and kw.is_district()`, b["artifactId"], q.user).Scan(&raw, &meta))
 	format := get(b, "format")
 	input(format == importMIME[get(meta, "mime")], "Declared format and upload type differ")
+	// An optional administrator-reviewed profile adapts provider columns and units. The canonical rules still apply.
+	var profile *importProfile
+	if id := get(b, "mappingId"); id != "" {
+		profile = q.publishedProfile(id)
+	}
+	// The same bytes under a different profile would publish a different register. Refuse that instead of reusing the batch.
+	for _, existing := range q.all("select jsonb_build_object('mapping',coalesce(mapping_id::text,'')) from batches where source_id=$1 and checksum=$2", q.sourceID(), hash(raw)) {
+		require(get(existing, "mapping") == q.profileID(profile), "This file is already staged with a different input profile")
+	}
 	var table []fields
 	issues := []M{}
 	inspect(&issues, 0, func() { table = readRows(raw, format) })
@@ -70,7 +79,7 @@ func (q *req) stageImport() any {
 	seen := map[string]bool{}
 	for i, row := range table {
 		inspect(&issues, i+1, func() {
-			x := canonical(row)
+			x := canonical(profile.mapping().apply(row))
 			code := get(x, "code")
 			input(!seen[code], "Duplicate work code")
 			seen[code] = true
@@ -91,10 +100,10 @@ func (q *req) stageImport() any {
 	summary := M{"fileName": meta["fileName"], "rows": max(0, len(table)-len(issues)), "creator": q.user, "previewRows": preview}
 	// If the worker loaded this exact file already, attach the review artifact
 	// without reopening a committed batch or replacing the first uploader.
-	id := q.str(`insert into batches(source_id,artifact_id,checksum,state,summary,issues)
-  values($1,$2,$3,$4,$5,$6) on conflict(source_id,checksum) do update set
+	id := q.str(`insert into batches(source_id,artifact_id,checksum,state,summary,issues,mapping_id)
+  values($1,$2,$3,$4,$5,$6,nullif($7,'')::uuid) on conflict(source_id,checksum) do update set
   artifact_id=coalesce(batches.artifact_id,excluded.artifact_id),
   summary=case when batches.artifact_id is null then excluded.summary else batches.summary end
-  returning id::text`, b["sourceId"], b["artifactId"], hash(raw), state, summary, issues)
+  returning id::text`, b["sourceId"], b["artifactId"], hash(raw), state, summary, issues, q.profileID(profile))
 	return q.job("preview", []string{id})
 }

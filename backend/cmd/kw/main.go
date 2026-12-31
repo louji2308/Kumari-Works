@@ -94,6 +94,12 @@ func main() {
 		fmt.Printf("freshness limit set to %d hours\n", h)
 	case "sync":
 		must(a.Step(ctx, true))
+	case "connectors":
+		// Runs every connector that is due, once. The worker does the same on each pass. Failures are
+		// recorded on each connector, so a rejected file is reported in the log rather than as a crash.
+		if e := a.RunConnectors(ctx); e != nil {
+			log.Print("connector run finished with failures; inspect connector status")
+		}
 	case "worker":
 		tick := time.NewTicker(10 * time.Second)
 		defer tick.Stop()
@@ -102,6 +108,9 @@ func main() {
 			pull := (a.Source != "" || a.SourceFile != "") && !time.Now().Before(next)
 			if e := a.Step(ctx, pull); e != nil {
 				log.Print("worker failed, inspect source health")
+			}
+			if e := a.RunConnectors(ctx); e != nil {
+				log.Print("connector run failed, inspect connector status")
 			}
 			if pull {
 				next = time.Now().Add(5 * time.Minute)

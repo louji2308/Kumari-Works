@@ -272,6 +272,10 @@ func (q *req) command() any {
 		return q.moneyCommand()
 	case "/test/batch", "/sources/{sourceId}/sync", "/imports", "/imports/{importId}/commit":
 		return q.sourceCommand()
+	case "/mappings", "/mappings/{mappingId}/review":
+		return q.mappingCommand()
+	case "/connectors", "/connectors/{connectorId}/update", "/connectors/{connectorId}/run":
+		return q.connectorCommand()
 	case "/works/{workId}/evaluations":
 		return q.job("evaluate", []string{get(q.evaluate(q.id), "id")})
 	case "/eligibility/preview":

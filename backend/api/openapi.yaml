@@ -1027,7 +1027,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: measure
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -1096,7 +1096,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: check
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -1284,7 +1284,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: prepare
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -1465,7 +1465,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: prepare
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -1534,7 +1534,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: prepare
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -1603,7 +1603,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: prepare
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -1672,7 +1672,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: approve
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -1741,7 +1741,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: approve
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -1999,7 +1999,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: act
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -2068,7 +2068,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: receive
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -2078,7 +2078,7 @@ paths:
   /tasks/{taskId}/inspect:
     post:
       operationId: postTasksTaskidInspect
-      summary: Record test inspection and decision
+      summary: Record inspection and decision
       tags:
       - tasks
       parameters:
@@ -2137,7 +2137,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: inspect
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -2206,7 +2206,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: scrutinise
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -2275,7 +2275,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: scrutinise
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -2344,7 +2344,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: act
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -2413,7 +2413,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: act
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -2482,7 +2482,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: assign
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -3308,7 +3308,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: evidence
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -3428,7 +3428,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: qc
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -3802,7 +3802,7 @@ paths:
   /payments/{settlementId}/matches:
     post:
       operationId: postPaymentsSettlementidMatches
-      summary: Allocate a test event with evidence
+      summary: Allocate a payment event with evidence
       tags:
       - payments
       parameters:
@@ -3861,7 +3861,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: reconcile
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -3979,7 +3979,7 @@ paths:
   /visits/{planId}/publish:
     post:
       operationId: postVisitsPlanidPublish
-      summary: Recheck and record a feasible plan in test mode
+      summary: Recheck and record a feasible plan
       tags:
       - visits
       parameters:
@@ -4033,7 +4033,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: plan
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -4674,7 +4674,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: publish
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -4785,7 +4785,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: policy
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -4900,7 +4900,7 @@ paths:
       x-mode: all
     post:
       operationId: postAssignments
-      summary: Record a test acting order for an existing role
+      summary: Record an acting order for an existing role
       tags:
       - assignments
       parameters:
@@ -4947,7 +4947,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: delegate
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -5062,7 +5062,7 @@ paths:
       x-mode: all
     post:
       operationId: postCalendars
-      summary: Create a test working calendar
+      summary: Create a working calendar
       tags:
       - calendars
       parameters:
@@ -5109,7 +5109,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: policy_review
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -5229,7 +5229,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: policy_review
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -5298,7 +5298,7 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       x-permission: delegate
-      x-mode: operational
+      x-mode: all
       requestBody:
         required: true
         content:
@@ -6000,6 +6000,204 @@ paths:
             schema:
               $ref: '#/components/schemas/OfficerInvitation'
       x-sensitive: true
+  /mappings:
+    get:
+      operationId: getMappings
+      parameters: []
+      summary: List input profiles and their review state
+      x-permission: source_read
+      x-mode: all
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MappingPage'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: postMappings
+      parameters:
+      - in: header
+        name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+          format: uuid
+      summary: Save a draft input profile for independent review
+      x-permission: ingest
+      x-mode: all
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Mapping'
+        default:
+          $ref: '#/components/responses/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MappingInput'
+  /mappings/{mappingId}/review:
+    post:
+      operationId: postMappingsMappingidReview
+      parameters:
+      - in: path
+        name: mappingId
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: header
+        name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: header
+        name: If-Match
+        required: true
+        schema:
+          type: string
+      summary: Publish or reject a draft input profile
+      x-permission: publish
+      x-mode: all
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Mapping'
+        default:
+          $ref: '#/components/responses/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MappingReview'
+  /connectors:
+    get:
+      operationId: getConnectors
+      parameters: []
+      summary: List scheduled connectors and their last run
+      x-permission: source_read
+      x-mode: all
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectorPage'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: postConnectors
+      parameters:
+      - in: header
+        name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+          format: uuid
+      summary: Create a scheduled connector for the register feed
+      x-permission: publish
+      x-mode: all
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Connector'
+        default:
+          $ref: '#/components/responses/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConnectorInput'
+  /connectors/{connectorId}/update:
+    post:
+      operationId: postConnectorsConnectoridUpdate
+      parameters:
+      - in: path
+        name: connectorId
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: header
+        name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: header
+        name: If-Match
+        required: true
+        schema:
+          type: string
+      summary: Change endpoint, input profile, interval or enabled state
+      x-permission: publish
+      x-mode: all
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Connector'
+        default:
+          $ref: '#/components/responses/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConnectorUpdate'
+  /connectors/{connectorId}/run:
+    post:
+      operationId: postConnectorsConnectoridRun
+      parameters:
+      - in: path
+        name: connectorId
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: header
+        name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+          format: uuid
+      summary: Run this connector at the next worker pass
+      x-permission: ingest
+      x-mode: all
+      responses:
+        '202':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Connector'
+        default:
+          $ref: '#/components/responses/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConnectorRun'
 components:
   securitySchemes:
     token:
@@ -7793,6 +7991,9 @@ components:
           maxItems: 10
           items:
             type: object
+        mappingId:
+          type: string
+          format: uuid
       required:
       - id
       - version
@@ -8999,6 +9200,11 @@ components:
           - xlsx
           - normalized_json
           - xml
+        mappingId:
+          type: string
+          format: uuid
+          description: Optional published input profile. Omit for the standard kw.csv.v1
+            columns.
       required:
       - sourceId
       - artifactId
@@ -9895,6 +10101,388 @@ components:
       - roles
       - blocks
       - schemes
+      additionalProperties: false
+    MappingInput:
+      type: object
+      properties:
+        code:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{1,62}$
+        spec:
+          type: object
+          additionalProperties: false
+          properties:
+            columns:
+              type: object
+              propertyNames:
+                enum:
+                - code
+                - name
+                - block
+                - scheme
+                - basis
+                - progressBps
+                - triggerBps
+                - estimatePaise
+                - capQty
+                - measuredQty
+                - coveredQty
+                - reservedQty
+                - ratePaise
+                - checked
+                - qc
+                - scopeApproved
+                - registerComplete
+                - revision
+                - agreement
+                - bookRef
+                - unit
+                - asOf
+              additionalProperties:
+                type: string
+                minLength: 1
+                maxLength: 100
+            ignore:
+              type: array
+              maxItems: 100
+              items:
+                type: string
+                minLength: 1
+                maxLength: 100
+            scale:
+              type: object
+              propertyNames:
+                enum:
+                - progressBps
+                - triggerBps
+                - estimatePaise
+                - ratePaise
+              additionalProperties:
+                enum:
+                - percent
+                - rupees
+            values:
+              type: object
+              propertyNames:
+                enum:
+                - basis
+                - qc
+                - checked
+                - scopeApproved
+                - registerComplete
+                - unit
+                - scheme
+                - block
+              additionalProperties:
+                type: object
+                additionalProperties:
+                  type: string
+                  maxLength: 250
+            asOf:
+              type: object
+              additionalProperties: false
+              required:
+              - format
+              properties:
+                format:
+                  enum:
+                  - rfc3339
+                  - unix
+                  - dd/mm/yyyy hh:mm
+                  - dd-mm-yyyy hh:mm
+                  - yyyy-mm-dd hh:mm
+                  - dd/mm/yyyy hh:mm:ss
+                  - yyyy-mm-dd hh:mm:ss
+                timezone:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+      required:
+      - code
+      - spec
+      additionalProperties: false
+    MappingReview:
+      type: object
+      properties:
+        decision:
+          enum:
+          - publish
+          - reject
+      required:
+      - decision
+      additionalProperties: false
+    Mapping:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{1,62}$
+        profileVersion:
+          type: integer
+          minimum: 1
+        version:
+          type: integer
+          minimum: 1
+        state:
+          enum:
+          - draft
+          - published
+          - rejected
+          - retired
+        spec:
+          type: object
+          additionalProperties: false
+          properties:
+            columns:
+              type: object
+              propertyNames:
+                enum:
+                - code
+                - name
+                - block
+                - scheme
+                - basis
+                - progressBps
+                - triggerBps
+                - estimatePaise
+                - capQty
+                - measuredQty
+                - coveredQty
+                - reservedQty
+                - ratePaise
+                - checked
+                - qc
+                - scopeApproved
+                - registerComplete
+                - revision
+                - agreement
+                - bookRef
+                - unit
+                - asOf
+              additionalProperties:
+                type: string
+                minLength: 1
+                maxLength: 100
+            ignore:
+              type: array
+              maxItems: 100
+              items:
+                type: string
+                minLength: 1
+                maxLength: 100
+            scale:
+              type: object
+              propertyNames:
+                enum:
+                - progressBps
+                - triggerBps
+                - estimatePaise
+                - ratePaise
+              additionalProperties:
+                enum:
+                - percent
+                - rupees
+            values:
+              type: object
+              propertyNames:
+                enum:
+                - basis
+                - qc
+                - checked
+                - scopeApproved
+                - registerComplete
+                - unit
+                - scheme
+                - block
+              additionalProperties:
+                type: object
+                additionalProperties:
+                  type: string
+                  maxLength: 250
+            asOf:
+              type: object
+              additionalProperties: false
+              required:
+              - format
+              properties:
+                format:
+                  enum:
+                  - rfc3339
+                  - unix
+                  - dd/mm/yyyy hh:mm
+                  - dd-mm-yyyy hh:mm
+                  - yyyy-mm-dd hh:mm
+                  - dd/mm/yyyy hh:mm:ss
+                  - yyyy-mm-dd hh:mm:ss
+                timezone:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+        authorId:
+          type: string
+          format: uuid
+        reviewerId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+      required:
+      - id
+      - code
+      - profileVersion
+      - version
+      - state
+      - spec
+      - authorId
+      - createdAt
+      additionalProperties: false
+    MappingPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Mapping'
+        asOf:
+          type: string
+          format: date-time
+        total:
+          type: integer
+          minimum: 0
+        nextCursor:
+          type: string
+      required:
+      - items
+      - asOf
+      - total
+      additionalProperties: false
+    ConnectorInput:
+      type: object
+      properties:
+        name:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{1,62}$
+        kind:
+          enum:
+          - https_feed
+          - postgres_view
+          - file_drop
+        endpoint:
+          type: string
+          maxLength: 2048
+        mappingKey:
+          type: string
+          pattern: ^([a-z0-9][a-z0-9-]{1,62})?$
+        intervalMinutes:
+          type: integer
+          minimum: 5
+          maximum: 10080
+        enabled:
+          type: boolean
+      required:
+      - name
+      - kind
+      - intervalMinutes
+      additionalProperties: false
+    ConnectorUpdate:
+      type: object
+      properties:
+        endpoint:
+          type: string
+          maxLength: 2048
+        mappingKey:
+          type: string
+          pattern: ^([a-z0-9][a-z0-9-]{1,62})?$
+        intervalMinutes:
+          type: integer
+          minimum: 5
+          maximum: 10080
+        enabled:
+          type: boolean
+      required: []
+      additionalProperties: false
+    Connector:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{1,62}$
+        kind:
+          enum:
+          - https_feed
+          - postgres_view
+          - file_drop
+        endpoint:
+          type: string
+          maxLength: 2048
+        mappingKey:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{1,62}$
+        intervalMinutes:
+          type: integer
+          minimum: 5
+          maximum: 10080
+        enabled:
+          type: boolean
+        nextRunAt:
+          type: string
+          format: date-time
+        lastAttemptAt:
+          type: string
+          format: date-time
+        lastSuccessAt:
+          type: string
+          format: date-time
+        lastErrorCode:
+          type: string
+          maxLength: 60
+        createdAt:
+          type: string
+          format: date-time
+      required:
+      - id
+      - version
+      - name
+      - kind
+      - intervalMinutes
+      - enabled
+      - nextRunAt
+      - createdAt
+      additionalProperties: false
+    ConnectorPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Connector'
+        asOf:
+          type: string
+          format: date-time
+        total:
+          type: integer
+          minimum: 0
+        nextCursor:
+          type: string
+      required:
+      - items
+      - asOf
+      - total
+      additionalProperties: false
+    ConnectorRun:
+      type: object
+      properties: {}
+      required: []
       additionalProperties: false
   responses:
     Error:

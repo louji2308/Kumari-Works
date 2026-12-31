@@ -1,3 +1,5 @@
+import {icon, floatField, passwordField} from './ui.js'
+
 const isLoopback = hostname => ['localhost','127.0.0.1','[::1]'].includes(hostname)
 
 export function developmentOrigin(location) {
@@ -19,27 +21,29 @@ export function selectApiOrigin(location, override, t) {
 }
 
 export function enrollmentMarkup(t) {
-  return `<div class="stack" data-enrollment>
-    <form class="stack" data-invite-entry>
-      <label>${t('Invitation code','அழைப்புக் குறியீடு')}
-        <input name="invitation" type="password" autocomplete="off" spellcheck="false" required>
-      </label>
-      <button type="submit">${t('Continue','தொடரவும்')}</button>
+  return `<div data-enrollment>
+    <form data-invite-entry class="auth-form">
+      ${floatField({id:'invitationCode',label:t('Invitation code','அழைப்புக் குறியீடு'),type:'password',attributes:'name="invitation" autocomplete="off" spellcheck="false" required'})}
+      <button type="submit" class="action">${t('Continue','தொடரவும்')}</button>
     </form>
-    <form class="stack" data-enroll-credentials hidden>
-      <p>${t('Account','கணக்கு')} <strong data-enroll-user></strong></p>
-      <p>${t('Scan this QR code using your authenticator app, or enter the setup key manually.','அங்கீகாரச் செயலியில் QR குறியீட்டை ஸ்கேன் செய்யவும் அல்லது அமைப்புச் சாவியை உள்ளிடவும்.')}</p>
-      <img class="auth-qr" data-enroll-qr alt="${t('Authenticator setup QR code','அங்கீகார அமைப்பு QR குறியீடு')}" width="192" height="192">
-      <label>${t('Setup key','அமைப்புச் சாவி')}<output class="auth-secret" data-enroll-key></output></label>
-      <small>${t('Expires','காலாவதி நேரம்')} <span data-enroll-expiry></span></small>
-      <label>${t('New password','புதிய கடவுச்சொல்')}
-        <input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="1024" aria-describedby="enroll-password-hint" required>
-        <small id="enroll-password-hint">${t('Use at least 12 characters.','குறைந்தது 12 எழுத்துகளைப் பயன்படுத்தவும்.')}</small>
-      </label>
-      <label>${t('Authenticator code','அங்கீகாரக் குறியீடு')}
-        <input name="code" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" required>
-      </label>
-      <button type="submit">${t('Activate account','கணக்கைச் செயல்படுத்தவும்')}</button>
+    <form data-enroll-credentials class="auth-form" hidden>
+      <p class="account-line" data-enroll-first tabindex="-1">${t('Account','கணக்கு')} <strong data-enroll-user></strong></p>
+      <div class="enroll-scan">
+        <div class="qr"><img class="auth-qr" data-enroll-qr alt="${t('Authenticator setup QR code','அங்கீகார அமைப்பு QR குறியீடு')}" width="176" height="176"></div>
+        <div class="enroll-details">
+          <div>
+            <span class="secret-label">${t('Setup key','அமைப்புச் சாவி')}</span>
+            <output class="auth-secret" data-enroll-key></output>
+          </div>
+          <small>${t('Expires','காலாவதி நேரம்')} <span data-enroll-expiry></span></small>
+        </div>
+      </div>
+      <div class="callout">${icon('info',19)}<div>${t('Scan this QR code using your authenticator app, or enter the setup key manually.','அங்கீகாரச் செயலியில் QR குறியீட்டை ஸ்கேன் செய்யவும் அல்லது அமைப்புச் சாவியை உள்ளிடவும்.')}</div></div>
+      ${passwordField({id:'newPassword',label:t('New password','புதிய கடவுச்சொல்'),reveal:t('Show password','கடவுச்சொல்லைக் காட்டவும்'),
+        attributes:'name="password" autocomplete="new-password" minlength="12" maxlength="1024" aria-describedby="enroll-password-hint" required',
+        hint:`<small id="enroll-password-hint">${t('Use at least 12 characters.','குறைந்தது 12 எழுத்துகளைப் பயன்படுத்தவும்.')}</small>`})}
+      ${floatField({id:'enrollCode',label:t('Authenticator code','அங்கீகாரக் குறியீடு'),attributes:'name="code" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" required'})}
+      <button type="submit" class="action">${t('Activate account','கணக்கைச் செயல்படுத்தவும்')}</button>
     </form>
   </div>`
 }
@@ -92,7 +96,9 @@ export function bindEnrollment({container,t,date,api,problem,warn,onComplete}) {
     entry.reset()
     entry.hidden = true
     credentials.hidden = false
-    credentials.elements.password.focus()
+    // Start at the top of step two, so the QR code is in view.
+    credentials.querySelector('[data-enroll-first]').focus({preventScroll:true})
+    container.closest('.stage')?.scrollTo(0,0)
   })
   submit(credentials, async () => {
     const {password,code} = credentials.elements

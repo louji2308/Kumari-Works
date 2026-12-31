@@ -140,23 +140,75 @@ paths['/me']['get']['x-permission']='self'
 rows=[];defs={};routes=[]
 extra('get','/imports','source_read','','ImportPage','List reviewed register batches')
 paths['/imports']['post']['summary']='Stage CSV, JSON, XML or XLSX snapshots'
+# Input profiles: the administrator's column, unit, label and timestamp mapping (db/011_import_mappings.sql).
+# A data operator drafts a profile and a different officer publishes it. Uploads may name a published profile.
+register_fields=['code','name','block','scheme','basis','progressBps','triggerBps','estimatePaise','capQty','measuredQty','coveredQty','reservedQty','ratePaise','checked','qc','scopeApproved','registerComplete','revision','agreement','bookRef','unit','asOf']
+mapping_key={'type':'string','pattern':'^[a-z0-9][a-z0-9-]{1,62}$'}
+mapping_spec={'type':'object','additionalProperties':False,'properties':{
+ 'columns':{'type':'object','propertyNames':{'enum':register_fields},'additionalProperties':{'type':'string','minLength':1,'maxLength':100}},
+ 'ignore':{'type':'array','maxItems':100,'items':{'type':'string','minLength':1,'maxLength':100}},
+ 'scale':{'type':'object','propertyNames':{'enum':['progressBps','triggerBps','estimatePaise','ratePaise']},'additionalProperties':{'enum':['percent','rupees']}},
+ 'values':{'type':'object','propertyNames':{'enum':['basis','qc','checked','scopeApproved','registerComplete','unit','scheme','block']},'additionalProperties':{'type':'object','additionalProperties':{'type':'string','maxLength':250}}},
+ 'asOf':{'type':'object','additionalProperties':False,'required':['format'],'properties':{'format':{'enum':['rfc3339','unix','dd/mm/yyyy hh:mm','dd-mm-yyyy hh:mm','yyyy-mm-dd hh:mm','dd/mm/yyyy hh:mm:ss','yyyy-mm-dd hh:mm:ss']},'timezone':{'type':'string','minLength':1,'maxLength':64}}}}}
+s['MappingInput']=identity_schema({'code':mapping_key,'spec':mapping_spec},['code','spec'])
+s['MappingReview']=identity_schema({'decision':{'enum':['publish','reject']}})
+s['Mapping']=identity_schema({'id':uid,'code':mapping_key,'profileVersion':{'type':'integer','minimum':1},'version':version,
+  'state':{'enum':['draft','published','rejected','retired']},'spec':mapping_spec,'authorId':uid,'reviewerId':uid,'createdAt':timestamp},
+  ['id','code','profileVersion','version','state','spec','authorId','createdAt'])
+s['MappingPage']=identity_schema({'items':{'type':'array','items':identity_ref('Mapping')},'asOf':timestamp,'total':{'type':'integer','minimum':0},'nextCursor':{'type':'string'}},['items','asOf','total'])
+s['postImportsBody']['properties']['mappingId']={'type':'string','format':'uuid','description':'Optional published input profile. Omit for the standard kw.csv.v1 columns.'}
+s['Import']['properties']['mappingId']={'type':'string','format':'uuid'}
+extra('get','/mappings','source_read','','MappingPage','List input profiles and their review state')
+extra('post','/mappings','ingest','MappingInput','Mapping','Save a draft input profile for independent review')
+extra('post','/mappings/{mappingId}/review','publish','MappingReview','Mapping','Publish or reject a draft input profile')
+create_mapping=paths['/mappings']['post']['responses']
+create_mapping['201']=create_mapping.pop('200')
+create_mapping['default']=create_mapping.pop('default')
+paths['/mappings/{mappingId}/review']['post']['parameters'].append({'in':'header','name':'If-Match','required':True,'schema':{'type':'string'}})
+# Scheduled connectors: administrator-owned fetch schedules for the register feed (db/012_connectors.sql).
+# Credentials stay in service configuration. Endpoints carry no query string or userinfo.
+connector_name={'type':'string','pattern':'^[a-z0-9][a-z0-9-]{1,62}$'}
+connector_kind={'enum':['https_feed','postgres_view','file_drop']}
+connector_endpoint={'type':'string','maxLength':2048}
+connector_profile={'type':'string','pattern':'^([a-z0-9][a-z0-9-]{1,62})?$'}
+connector_interval={'type':'integer','minimum':5,'maximum':10080}
+s['ConnectorInput']=identity_schema({'name':connector_name,'kind':connector_kind,'endpoint':connector_endpoint,'mappingKey':connector_profile,'intervalMinutes':connector_interval,'enabled':{'type':'boolean'}},['name','kind','intervalMinutes'])
+s['ConnectorUpdate']=identity_schema({'endpoint':connector_endpoint,'mappingKey':connector_profile,'intervalMinutes':connector_interval,'enabled':{'type':'boolean'}},[])
+s['Connector']=identity_schema({'id':uid,'version':version,'name':connector_name,'kind':connector_kind,'endpoint':connector_endpoint,'mappingKey':mapping_key,
+  'intervalMinutes':connector_interval,'enabled':{'type':'boolean'},'nextRunAt':timestamp,'lastAttemptAt':timestamp,'lastSuccessAt':timestamp,
+  'lastErrorCode':{'type':'string','maxLength':60},'createdAt':timestamp},
+  ['id','version','name','kind','intervalMinutes','enabled','nextRunAt','createdAt'])
+s['ConnectorPage']=identity_schema({'items':{'type':'array','items':identity_ref('Connector')},'asOf':timestamp,'total':{'type':'integer','minimum':0},'nextCursor':{'type':'string'}},['items','asOf','total'])
+extra('get','/connectors','source_read','','ConnectorPage','List scheduled connectors and their last run')
+extra('post','/connectors','publish','ConnectorInput','Connector','Create a scheduled connector for the register feed')
+extra('post','/connectors/{connectorId}/update','publish','ConnectorUpdate','Connector','Change endpoint, input profile, interval or enabled state')
+# Every POST carries a JSON body in this contract; the run request takes an empty object.
+s['ConnectorRun']=identity_schema({},[])
+extra('post','/connectors/{connectorId}/run','ingest','ConnectorRun','Connector','Run this connector at the next worker pass')
+create_connector=paths['/connectors']['post']['responses']
+create_connector['201']=create_connector.pop('200')
+create_connector['default']=create_connector.pop('default')
+run_connector=paths['/connectors/{connectorId}/run']['post']['responses']
+run_connector['202']=run_connector.pop('200')
+run_connector['default']=run_connector.pop('default')
+paths['/connectors/{connectorId}/update']['post']['parameters'].append({'in':'header','name':'If-Match','required':True,'schema':{'type':'string'}})
 paths['/exports']['post']['summary']='Create a district CSV'
 paths['/artifacts/{artifactId}/download']['post']['summary']='Return an authenticated content path'
 paths['/me']['get']['summary']='Resolve the bearer identity and permissions'
 paths['/session/logout']['post']['summary']='Revoke this local token'
-paths['/payments/{settlementId}/matches']['post']['summary']='Allocate a test event with evidence'
+paths['/payments/{settlementId}/matches']['post']['summary']='Allocate a payment event with evidence'
 paths['/eligibility/preview']['post']['summary']='Evaluate the current imported inputs'
 
 for path in ('/imports/{importId}', '/imports/{importId}/issues','/conflicts','/conflicts/{conflictId}','/sources'):
  paths[path]['get']['x-permission']='source_read'
 for path,summary in {
     '/claims/{claimId}/revise':'Correct a returned claim with the same scope and payee',
-    '/tasks/{taskId}/inspect':'Record test inspection and decision',
+    '/tasks/{taskId}/inspect':'Record inspection and decision',
     '/tasks/{taskId}/transfer':'Transfer a task to an active same-role identity',
     '/assignments/{id}/revoke':'Revoke an unused acting assignment',
-    '/assignments':'Record a test acting order for an existing role',
-    '/calendars':'Create a test working calendar',
-    '/visits/{planId}/publish':'Recheck and record a feasible plan in test mode',
+    '/assignments':'Record an acting order for an existing role',
+    '/calendars':'Create a working calendar',
+    '/visits/{planId}/publish':'Recheck and record a feasible plan',
     '/interventions/preview':'Compare current and hypothetical blocker resolution',
     '/evidence':'Bind a format-checked artifact to a work',
 }.items(): paths[path]['post']['summary']=summary
@@ -170,7 +222,6 @@ for path,summary in {
 for path,methods in list(paths.items()):
  if path in ['/test/reset','/tasks/{taskId}/clearance','/works/{workId}/closure']:del paths[path];continue
  for m,x in list(methods.items()):
-  if path.startswith(('/rules','/calendars','/assignments','/conflicts')) and m=='post':x['x-mode']='operational'
   x['parameters']=[v for v in x['parameters'] if v['name']!='X-CSRF-Token']
   code=list(x['responses'])[0]
   def media(obj):return next(iter(obj['content'].values()))['schema']

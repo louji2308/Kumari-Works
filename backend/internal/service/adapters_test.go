@@ -16,7 +16,7 @@ func TestRegisterFormats(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return parseRegister(data)
+		return parseRegister(data, nil)
 	}
 	csv := read("csv")
 	if !bytes.Equal(bytesOf(csv), bytesOf(read("xlsx"))) {
@@ -38,15 +38,15 @@ func TestRegisterFormats(t *testing.T) {
 	row["progress_percent"] = 80
 	row["rateRupees"] = "1250.00"
 	for _, data := range [][]byte{[]byte(xml.String()), bytesOf(row), bytesOf([]M{row})} {
-		if !bytes.Equal(expected, bytesOf(parseRegister(data))) {
+		if !bytes.Equal(expected, bytesOf(parseRegister(data, nil))) {
 			t.Errorf("different %s projection", formatOf(data))
 		}
 	}
 	row["ratePaise"] = 125000
-	expectsIssue(t, func() { parseRegister(bytesOf(row)) })
+	expectsIssue(t, func() { parseRegister(bytesOf(row), nil) })
 	delete(row, "ratePaise")
 	row["rateRupees"] = "0.001"
-	expectsIssue(t, func() { parseRegister(bytesOf(row)) })
+	expectsIssue(t, func() { parseRegister(bytesOf(row), nil) })
 }
 
 func TestMalformedRegisters(t *testing.T) {
@@ -56,7 +56,7 @@ func TestMalformedRegisters(t *testing.T) {
 		`<works><work><code>bad</work></works>`,
 		`<!DOCTYPE work><works><work/></works>`, `PK`,
 	} {
-		expectsIssue(t, func() { parseRegister([]byte(invalid)) })
+		expectsIssue(t, func() { parseRegister([]byte(invalid), nil) })
 	}
 	for _, cells := range []string{
 		`<c r="A1"><f>1+1</f><v>2</v></c>`,

@@ -28,6 +28,8 @@ with tempfile.TemporaryDirectory() as tmp:
         pilot_identity.run(exe, env, tmp)
         sys.exit(0)
     env['KW_KEYS']=str(pathlib.Path(tmp)/'tokens.json')
+    # The watched folder for file_drop connectors. Temporary, and removed with the run.
+    env['KW_SOURCE_DIR']=str(pathlib.Path(tmp)/'drop')
     with open(env['KW_KEYS'],'w') as f:run(exe,'init',stdout=f)
     if not json.load(open(env['KW_KEYS'])):sys.exit('No test credentials created. Test database must be fresh.')
     run(exe,'sync')
@@ -52,6 +54,7 @@ with tempfile.TemporaryDirectory() as tmp:
         run(sys.executable,'tests/auth.py',exe)
         run(sys.executable,'tests/identity.py',exe)
         run(sys.executable,'tests/recovery.py',exe)
+        run(sys.executable,'tests/connectors.py',exe)
         # A revoked test identity can receive a new credential without resetting the DB.
         t=subprocess.check_output([exe,'rotate','vp'],env=env,text=True).strip()
         r=urllib.request.Request(env['KW_URL']+'/api/v1/me', headers={'Authorization':'Bearer '+t})

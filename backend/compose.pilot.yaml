@@ -1,0 +1,69 @@
+# Local HTTPS pilot on the operator's laptop. Run through tools/pilot.py, which supplies
+# .local/pilot/pilot.env (private, git-ignored). This project never touches the dev stack
+# (project kumari-works-dev, volume kumari-works-dev_kw-data) or its image kumari-local:dev.
+name: kumari-pilot
+x-common: &common
+  build: .
+  image: kumari-pilot:local
+  environment:
+    DATABASE_URL: "postgres://kw:${KW_DB_PASSWORD:?run python tools/pilot.py setup}@db:5432/kw?sslmode=disable"
+    KW_SECRET_KEY: "${KW_SECRET_KEY:?run python tools/pilot.py setup}"
+    KW_MODE: pilot
+    KW_ORIGIN: "${KW_ORIGIN:?run python tools/pilot.py setup}"
+    KW_LISTEN: "127.0.0.1:8080"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: kw
+      POSTGRES_PASSWORD: "${KW_DB_PASSWORD:?run python tools/pilot.py setup}"
+      POSTGRES_DB: kw
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kw -d kw"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - kumari-pilot-db:/var/lib/postgresql/data
+  initialize:
+    <<: *common
+    command: ["init"]
+    restart: "no"
+    depends_on:
+      db: {condition: service_healthy}
+  api:
+    <<: *common
+    command: ["api"]
+    restart: unless-stopped
+    # The Go listener stays on loopback. The edge below shares this network namespace,
+    # so only the HTTPS port is published, and only on the laptop's LAN address.
+    ports: ["${KW_PILOT_BIND:?run python tools/pilot.py setup}:8443:8443"]
+    depends_on:
+      initialize: {condition: service_completed_successfully}
+  worker:
+    <<: *common
+    command: ["worker"]
+    restart: unless-stopped
+    depends_on:
+      initialize: {condition: service_completed_successfully}
+  edge:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    network_mode: "service:api"
+    depends_on: [api]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/config", "/data"]
+    volumes:
+      - ./pilot/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../.local/pilot/tls:/certs:ro
+      - ../frontend:/srv/site:ro
+      - ./integration:/srv/integration:ro
+volumes:
+  kumari-pilot-db:
+    name: kumari-pilot-db
